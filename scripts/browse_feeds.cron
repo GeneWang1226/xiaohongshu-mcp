@@ -1,0 +1,5 @@
+# 小红书只读浏览：每天工作时间 3 次，脚本内各自随机延迟 10-30 分钟
+# 实际请求时间约为 10:10-10:30 / 14:10-14:30 / 17:10-17:30
+0 10 * * * /usr/bin/python3 /home/jacob/Projects_local/xiaohongshu-mcp/scripts/browse_feeds.py >> /home/jacob/Projects_local/xiaohongshu-mcp/docker/data/browse_feeds_cron.log 2>&1
+0 14 * * * /usr/bin/python3 /home/jacob/Projects_local/xiaohongshu-mcp/scripts/browse_feeds.py >> /home/jacob/Projects_local/xiaohongshu-mcp/docker/data/browse_feeds_cron.log 2>&1
+0 17 * * * /usr/bin/python3 /home/jacob/Projects_local/xiaohongshu-mcp/scripts/browse_feeds.py >> /home/jacob/Projects_local/xiaohongshu-mcp/docker/data/browse_feeds_cron.log 2>&1
