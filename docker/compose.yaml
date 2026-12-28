@@ -31,5 +31,6 @@ services:
       - XHS_BASE_URL=http://xiaohongshu-mcp:18060
     volumes:
       - ./data:/app/docker/data
+      - ./images:/app/images:ro
     ports:
       - "18061:18061"

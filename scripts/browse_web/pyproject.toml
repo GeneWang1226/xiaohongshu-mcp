@@ -5,5 +5,6 @@ description = "小红书只读浏览定时任务 Web 管理端"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "mcp>=1.9,<2",
     "uvicorn>=0.30",
 ]

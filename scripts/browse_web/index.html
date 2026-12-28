@@ -3,26 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>浏览定时任务管理</title>
+<title>浏览与发帖任务管理</title>
 <style>
   :root {
-    --bg: #f6f7f9;
-    --card: #ffffff;
-    --border: #e5e8ee;
-    --text: #1f2937;
-    --muted: #6b7280;
-    --primary: #2563eb;
-    --primary-hover: #1d4ed8;
-    --ok: #16a34a;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --soft: #f3f4f6;
+    --bg: #f6f7f9; --card: #ffffff; --border: #e5e8ee; --text: #1f2937;
+    --muted: #6b7280; --primary: #2563eb; --primary-hover: #1d4ed8;
+    --ok: #16a34a; --warn: #d97706; --danger: #dc2626; --soft: #f3f4f6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 60px; }
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
   h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
   .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
@@ -33,21 +25,27 @@
            font-size: 12px; font-weight: 500; background: var(--soft); color: var(--muted); }
   .badge.ok { background: #dcfce7; color: #15803d; }
   .badge.busy { background: #fef3c7; color: #b45309; }
+  .badge.err { background: #fee2e2; color: #b91c1c; }
+  .badge.info { background: #dbeafe; color: #1d4ed8; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
-  input[type=text], input[type=number] { width: 100%; padding: 8px 10px; border: 1px solid var(--border);
-          border-radius: 8px; font: inherit; color: var(--text); background: #fff; }
-  input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  input[type=text], input[type=number], textarea, select { width: 100%; padding: 8px 10px;
+          border: 1px solid var(--border); border-radius: 8px; font: inherit; color: var(--text); background: #fff; }
+  textarea { resize: vertical; min-height: 80px; }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary);
+          box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-  .btn { padding: 8px 15px; border-radius: 8px; border: 1px solid var(--border); background: #fff;
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff;
          color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
   .btn:hover { background: var(--soft); }
   .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
   .btn.primary:hover { background: var(--primary-hover); }
   .btn.danger { color: var(--danger); border-color: #fecaca; }
   .btn.danger:hover { background: #fef2f2; }
+  .btn.sm { padding: 4px 10px; font-size: 12px; }
   .btn:disabled { opacity: .5; cursor: not-allowed; }
-  .switch { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-weight: 500; }
+  .switch { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-weight: 500; color: var(--text); }
   .switch input { width: 36px; height: 20px; accent-color: var(--primary); cursor: pointer; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -55,104 +53,161 @@
   tr:last-child td { border-bottom: 0; }
   .muted { color: var(--muted); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-  .msg { font-size: 13px; padding: 9px 12px; border-radius: 8px; display: none; }
+  .msg { font-size: 13px; padding: 9px 12px; border-radius: 8px; display: none; margin-top: 12px; }
   .msg.show { display: block; }
   .msg.ok { background: #dcfce7; color: #15803d; }
   .msg.err { background: #fee2e2; color: #b91c1c; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
   .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
-  .tab { padding: 5px 12px; border-radius: 8px; border: 0; background: transparent; color: var(--muted);
+  .tab { padding: 6px 14px; border-radius: 8px; border: 0; background: transparent; color: var(--muted);
          font: inherit; font-weight: 500; cursor: pointer; }
   .tab.active { background: var(--soft); color: var(--text); }
+  .top-tabs { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+  .top-tabs .tab.active { background: var(--primary); color: #fff; }
+  .notice { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px;
+            padding: 10px 14px; font-size: 13px; margin-bottom: 16px; }
+  .task-title { font-weight: 500; }
+  .task-body { color: var(--muted); font-size: 12px; margin-top: 3px; white-space: pre-wrap; }
   a { color: var(--primary); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  @media (max-width: 720px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 720px) { .grid, .grid3 { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>浏览定时任务管理</h1>
-      <div class="sub">小红书首页只读浏览 · 内置调度，无需系统 cron</div>
+      <h1>浏览与发帖任务管理</h1>
+      <div class="sub">只读浏览调度 · 发帖窗口排期 · 真实请求账本恢复</div>
     </div>
     <div id="clock" class="muted mono"></div>
   </header>
 
-  <div class="card">
-    <h2>运行状态</h2>
-    <div class="row">
-      <label class="switch"><input type="checkbox" id="enabled"> 启用定时调度</label>
-      <span id="runBadge" class="badge"></span>
-      <span id="nextBadge" class="badge"></span>
-    </div>
-    <div class="row" style="margin-top:16px">
-      <button id="btnRun" class="btn primary">立即运行一次</button>
-      <button id="btnRunFast" class="btn">立即运行（跳过抖动）</button>
-      <button id="btnStop" class="btn danger">停止当前运行</button>
-    </div>
-    <div id="actionMsg" class="msg" style="margin-top:12px"></div>
-    <div id="todayPlan" class="hint"></div>
+  <div class="top-tabs">
+    <button class="tab active" data-view="browse">只读浏览调度</button>
+    <button class="tab" data-view="publish">发帖任务计划</button>
   </div>
 
-  <div class="card">
-    <h2>定时规则</h2>
-    <div class="grid">
-      <div style="grid-column: span 2">
-        <label>每天触发时间点（HH:MM，逗号分隔）</label>
-        <input type="text" id="times" placeholder="10:00, 14:00, 17:00">
+  <div id="browseView">
+    <div class="card">
+      <h2>运行状态</h2>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="enabled"> 启用定时调度</label>
+        <span id="runBadge" class="badge"></span>
+        <span id="nextBadge" class="badge"></span>
       </div>
-      <div>
-        <label>抖动最小（分钟）</label>
-        <input type="number" id="jitter_min" min="0">
+      <div class="row" style="margin-top:16px">
+        <button id="btnRun" class="btn primary">立即运行一次</button>
+        <button id="btnRunFast" class="btn">立即运行（跳过抖动）</button>
+        <button id="btnStop" class="btn danger">停止当前运行</button>
       </div>
-      <div>
-        <label>抖动最大（分钟）</label>
-        <input type="number" id="jitter_max" min="0">
-      </div>
-      <div>
-        <label>浏览时长（分钟）</label>
-        <input type="number" id="duration_min" min="0">
-      </div>
-      <div>
-        <label>拉取最小间隔（分钟）</label>
-        <input type="number" id="interval_min" min="0">
-      </div>
-      <div>
-        <label>拉取最大间隔（分钟）</label>
-        <input type="number" id="interval_max" min="0">
-      </div>
-      <div>
-        <label>最小运行间隔（分钟）</label>
-        <input type="number" id="min_interval" min="0">
-      </div>
-      <div>
-        <label>最多记录条数</label>
-        <input type="number" id="max_items" min="1">
-      </div>
+      <div id="actionMsg" class="msg"></div>
+      <div id="todayPlan" class="hint"></div>
     </div>
-    <div class="row" style="margin-top:16px">
-      <button id="btnSave" class="btn primary">保存规则</button>
-      <span class="hint" style="margin:0">保存后重排当天计划，立即生效</span>
+
+    <div class="card">
+      <h2>定时规则</h2>
+      <div class="grid">
+        <div style="grid-column: span 2">
+          <label>每天触发时间点（HH:MM，逗号分隔）</label>
+          <input type="text" id="times" placeholder="10:00, 14:00, 17:00">
+        </div>
+        <div><label>抖动最小（分钟）</label><input type="number" id="jitter_min" min="0"></div>
+        <div><label>抖动最大（分钟）</label><input type="number" id="jitter_max" min="0"></div>
+        <div><label>浏览时长（分钟）</label><input type="number" id="duration_min" min="0"></div>
+        <div><label>拉取最小间隔（分钟）</label><input type="number" id="interval_min" min="0"></div>
+        <div><label>拉取最大间隔（分钟）</label><input type="number" id="interval_max" min="0"></div>
+        <div><label>最小运行间隔（分钟）</label><input type="number" id="min_interval" min="0"></div>
+        <div><label>最多记录条数</label><input type="number" id="max_items" min="1"></div>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button id="btnSave" class="btn primary">保存规则</button>
+        <span class="hint" style="margin:0">保存后重排当天计划，立即生效</span>
+      </div>
+      <div id="saveMsg" class="msg"></div>
     </div>
-    <div id="saveMsg" class="msg" style="margin-top:12px"></div>
+
+    <div class="card">
+      <h2>记录</h2>
+      <div class="tabs">
+        <button class="tab active" data-tab="runs">调度运行日志</button>
+        <button class="tab" data-tab="feeds">浏览内容摘要</button>
+      </div>
+      <div id="runsPanel"></div>
+      <div id="feedsPanel" style="display:none"></div>
+    </div>
   </div>
 
-  <div class="card">
-    <h2>记录</h2>
-    <div class="tabs">
-      <button class="tab active" data-tab="runs">调度运行日志</button>
-      <button class="tab" data-tab="feeds">浏览内容摘要</button>
+  <div id="publishView" style="display:none">
+    <div id="safetyNotice" class="notice"></div>
+
+    <div class="card">
+      <h2>安全护栏</h2>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="p_enabled"> 启用发帖调度</label>
+        <label class="switch"><input type="checkbox" id="p_dry_run"> 演练模式（不发真实请求）</label>
+        <button id="btnSavePubCfg" class="btn primary sm">保存护栏</button>
+      </div>
+      <div class="grid3" style="margin-top:16px">
+        <div><label>允许时段开始</label><input type="text" id="p_active_start" placeholder="09:00"></div>
+        <div><label>允许时段结束</label><input type="text" id="p_active_end" placeholder="21:00"></div>
+        <div><label>每天最多提交条数</label><input type="number" id="p_max_per_day" min="1"></div>
+        <div><label>相邻提交最小间隔（小时）</label><input type="number" id="p_min_gap_hours" min="0"></div>
+        <div><label>平台定时提前量（小时）</label><input type="number" id="p_schedule_lead_hours" min="0"></div>
+        <div><label>失败最大重试次数</label><input type="number" id="p_max_retries" min="0"></div>
+        <div><label>默认完成窗口（天）</label><input type="number" id="p_default_window_days" min="1"></div>
+        <div>
+          <label>交付方式</label>
+          <select id="p_delivery">
+            <option value="platform_schedule">提交到小红书定时发布</option>
+            <option value="immediate">到点立即发布</option>
+          </select>
+        </div>
+      </div>
+      <div id="pubCfgMsg" class="msg"></div>
+      <div class="hint">服务重启后只以真实请求账本为准：已成功或结果未知的任务绝不自动重发，其余按剩余窗口重排。</div>
     </div>
-    <div id="runsPanel"></div>
-    <div id="feedsPanel" style="display:none"></div>
+
+    <div class="card">
+      <h2>新建发帖任务</h2>
+      <div class="grid3">
+        <div style="grid-column: span 2"><label>标题</label><input type="text" id="t_title" placeholder="笔记标题"></div>
+        <div><label>窗口天数（几天内完成）</label><input type="number" id="t_window_days" min="1" max="30" value="3"></div>
+        <div><label>标签（逗号分隔，可选）</label><input type="text" id="t_tags" placeholder="生活, 记录"></div>
+        <div><label>最晚日期（可选 YYYY-MM-DD）</label><input type="text" id="t_deadline" placeholder="2026-12-31"></div>
+        <div></div>
+      </div>
+      <div style="margin-top:14px"><label>正文</label><textarea id="t_content" placeholder="笔记正文"></textarea></div>
+      <div style="margin-top:14px">
+        <label>图片路径（每行一个，须位于 docker/images 下，例如 images/photo1.jpg）</label>
+        <textarea id="t_images" style="min-height:64px" placeholder="images/photo1.jpg"></textarea>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="btnAddTask" class="btn primary">添加任务并自动排期</button>
+        <button id="btnReschedule" class="btn">按账本重排</button>
+      </div>
+      <div id="taskMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>任务计划</h2>
+      <div id="tasksPanel"></div>
+    </div>
+
+    <div class="card">
+      <h2>真实请求账本（最近 100 条）</h2>
+      <div id="ledgerPanel"></div>
+    </div>
   </div>
 </div>
 
 <script>
 const FIELDS = ["times","jitter_min","jitter_max","duration_min","interval_min",
                 "interval_max","min_interval","max_items"];
+const PUB_FIELDS = ["active_start","active_end","max_per_day","min_gap_hours",
+                    "schedule_lead_hours","max_retries","default_window_days","delivery"];
 let currentTab = "runs";
+let pubSnapshot = null;
 
 function showMsg(id, text, ok) {
   const el = document.getElementById(id);
@@ -160,17 +215,19 @@ function showMsg(id, text, ok) {
   el.className = "msg show " + (ok ? "ok" : "err");
   setTimeout(() => el.classList.remove("show"), 5000);
 }
-
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c =>
     ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
   const d = await r.json();
   if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : (d.error || r.statusText));
   return d;
+}
+async function postJSON(url, body) {
+  return getJSON(url, {method:"POST", headers:{"Content-Type":"application/json"},
+                       body: JSON.stringify(body ?? {})});
 }
 
 function renderStatus(s) {
@@ -194,7 +251,6 @@ function renderStatus(s) {
   ).join(" · ");
   document.getElementById("todayPlan").textContent = plan ? "今日计划：" + plan : "";
 }
-
 function renderRuns(list) {
   if (!list.length) { document.getElementById("runsPanel").innerHTML = '<p class="muted">暂无运行记录</p>'; return; }
   let rows = "";
@@ -208,7 +264,6 @@ function renderRuns(list) {
   document.getElementById("runsPanel").innerHTML =
     `<table><thead><tr><th style="width:170px">时间</th><th>事件</th><th style="width:70px">PID</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
-
 function renderFeeds(list) {
   if (!list.length) { document.getElementById("feedsPanel").innerHTML = '<p class="muted">暂无浏览记录</p>'; return; }
   let html = "";
@@ -221,50 +276,158 @@ function renderFeeds(list) {
   document.getElementById("feedsPanel").innerHTML = html;
 }
 
-async function refresh() {
-  try {
-    const [s, logs] = await Promise.all([getJSON("/api/status"), getJSON("/api/logs")]);
-    renderStatus(s);
-    renderRuns(logs.runs);
-    renderFeeds(logs.feeds);
-    document.getElementById("clock").textContent = s.server_time.replace("T", " ");
-    document.getElementById("btnStop").disabled = !s.running;
-  } catch (e) {
-    console.error(e);
+function renderPub(s) {
+  pubSnapshot = s;
+  document.getElementById("p_enabled").checked = s.config.enabled;
+  document.getElementById("p_dry_run").checked = s.config.dry_run;
+  for (const k of PUB_FIELDS) document.getElementById("p_" + k).value = s.config[k];
+  const notice = document.getElementById("safetyNotice");
+  if (!s.config.enabled) {
+    notice.textContent = "安全状态：发帖调度已关闭。即使任务已授权，也不会发出任何真实请求。";
+  } else if (s.config.dry_run) {
+    notice.textContent = "安全状态：演练模式开启。任务只排期和记录，不调用真实发帖接口。";
+  } else {
+    notice.textContent = "注意：真实发帖已开启！仅已勾选授权的任务会在排期时间提交。请确认内容与频率。";
+  }
+  const tasks = s.tasks || [];
+  if (!tasks.length) {
+    document.getElementById("tasksPanel").innerHTML = '<p class="muted">暂无发帖任务</p>';
+  } else {
+    let rows = "";
+    for (const t of tasks) {
+      const cls = t.status === "done" ? "ok" : (t.status === "uncertain" || t.status === "window_full" || t.status === "failed" ? "err" : "");
+      let ops = "";
+      if (t.status === "pending" || t.status === "window_full") {
+        ops = `<label class="switch" style="font-size:12px"><input type="checkbox" data-act="auth" data-id="${t.id}" ${t.authorized ? "checked" : ""}> 已授权</label>
+               <button class="btn sm" data-act="dry" data-id="${t.id}">演练</button>`;
+      }
+      if (t.status === "uncertain") {
+        ops = `<button class="btn sm" data-act="resolve-done" data-id="${t.id}">确认已发布</button>
+               <button class="btn sm" data-act="resolve-retry" data-id="${t.id}">确认未发布·重排</button>`;
+      }
+      if (["pending","window_full","uncertain"].includes(t.status)) {
+        ops += ` <button class="btn sm danger" data-act="cancel" data-id="${t.id}">取消</button>`;
+      }
+      const warn = t.warning ? `<br><span style="color:var(--danger)">${esc(t.warning)}</span>` : "";
+      const res = t.result_summary ? `<br><span class="muted mono">${esc(t.result_summary.slice(0,160))}</span>` : "";
+      rows += `<tr>
+        <td><div class="task-title">${esc(t.title)}</div>
+            <div class="task-body">${esc(t.content).slice(0,180)}${t.content.length > 180 ? "…" : ""}</div>
+            <div class="muted mono" style="margin-top:4px">${esc((t.images||[]).join(", "))}</div></td>
+        <td style="width:120px"><span class="badge ${cls}">${esc(t.status_text || t.status)}</span>${t.failed ? `<div class="muted" style="margin-top:4px">失败 ${t.failed} 次</div>` : ""}</td>
+        <td style="width:160px" class="mono">${t.planned_at ? esc(t.planned_at.replace("T"," ")) : "—"}<div class="muted" style="margin-top:4px">窗口 ${t.window_days} 天${t.deadline ? " · 截止 " + esc(t.deadline) : ""}</div></td>
+        <td style="width:250px"><div class="row" style="gap:6px">${ops || '<span class="muted">—</span>'}</div>${warn}${res}</td>
+      </tr>`;
+    }
+    document.getElementById("tasksPanel").innerHTML =
+      `<table><thead><tr><th>任务内容</th><th>状态</th><th>排期</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  const ledger = s.ledger || [];
+  if (!ledger.length) {
+    document.getElementById("ledgerPanel").innerHTML = '<p class="muted">暂无账本记录</p>';
+  } else {
+    let rows = "";
+    for (const e of ledger) {
+      const real = e.event === "intent" && e.mode === "real";
+      const summary = e.status ? `status=${e.status}` : (e.resolution ? `resolution=${e.resolution}` :
+                       (real ? `mode=real delivery=${e.delivery || ""}` : ""));
+      rows += `<tr><td class="mono" style="width:165px">${esc((e.ts||"").replace("T"," "))}</td>
+        <td style="width:90px"><span class="badge ${real || e.event === "result" ? "info" : ""}">${esc(e.event)}</span></td>
+        <td class="mono muted">${esc(e.task_id || "")}</td><td class="mono">${esc(summary)}${e.error ? " · " + esc(e.error.slice(0,120)) : ""}</td></tr>`;
+    }
+    document.getElementById("ledgerPanel").innerHTML =
+      `<table><thead><tr><th>时间</th><th>事件</th><th>任务</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 }
 
+async function refresh() {
+  try {
+    const [s, logs, pub] = await Promise.all([getJSON("/api/status"), getJSON("/api/logs"), getJSON("/api/tasks")]);
+    renderStatus(s); renderRuns(logs.runs); renderFeeds(logs.feeds); renderPub(pub);
+    document.getElementById("clock").textContent = s.server_time.replace("T", " ");
+    document.getElementById("btnStop").disabled = !s.running;
+  } catch (e) { console.error(e); }
+}
+
 document.getElementById("enabled").addEventListener("change", async e => {
-  try { await getJSON("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({enabled: e.target.checked})}); await refresh(); }
+  try { await postJSON("/api/config", {enabled: e.target.checked}); await refresh(); }
   catch (err) { showMsg("actionMsg", err.message, false); }
 });
-
-document.getElementById("btnSave").addEventListener("click", async () => {
+document.getElementById("btnSave").onclick = async () => {
   const patch = {enabled: document.getElementById("enabled").checked};
   for (const k of FIELDS) patch[k] = document.getElementById(k).value;
-  try { await getJSON("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify(patch)}); showMsg("saveMsg", "已保存并重排当天计划", true); await refresh(); }
+  try { await postJSON("/api/config", patch); showMsg("saveMsg", "已保存并重排当天计划", true); await refresh(); }
   catch (err) { showMsg("saveMsg", err.message, false); }
-});
-
+};
 async function runNow(noJitter) {
-  try { const r = await getJSON("/api/run", {method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({no_jitter: noJitter})});
-    showMsg("actionMsg", r.started ? `已启动 (PID ${r.pid})` : r.reason, r.started);
-    await refresh(); }
+  try { const r = await postJSON("/api/run", {no_jitter: noJitter});
+    showMsg("actionMsg", r.started ? `已启动 (PID ${r.pid})` : r.reason, r.started); await refresh(); }
   catch (err) { showMsg("actionMsg", err.message, false); }
 }
 document.getElementById("btnRun").onclick = () => runNow(false);
 document.getElementById("btnRunFast").onclick = () => runNow(true);
 document.getElementById("btnStop").onclick = async () => {
-  try { const r = await getJSON("/api/stop", {method:"POST"});
+  try { const r = await postJSON("/api/stop");
     showMsg("actionMsg", r.stopped ? "已发送停止信号" : r.reason, r.stopped); await refresh(); }
   catch (err) { showMsg("actionMsg", err.message, false); }
 };
 
-document.querySelectorAll(".tab").forEach(btn => btn.addEventListener("click", () => {
-  document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+document.getElementById("btnSavePubCfg").onclick = async () => {
+  const patch = {enabled: document.getElementById("p_enabled").checked,
+                 dry_run: document.getElementById("p_dry_run").checked};
+  for (const k of PUB_FIELDS) patch[k] = document.getElementById("p_" + k).value;
+  try { await postJSON("/api/tasks/config", patch); showMsg("pubCfgMsg", "护栏已保存并重排任务", true); await refresh(); }
+  catch (err) { showMsg("pubCfgMsg", err.message, false); }
+};
+document.getElementById("btnAddTask").onclick = async () => {
+  const body = {
+    title: document.getElementById("t_title").value,
+    content: document.getElementById("t_content").value,
+    images: document.getElementById("t_images").value.split("\n").map(x => x.trim()).filter(Boolean),
+    tags: document.getElementById("t_tags").value.split(/[,，]/).map(x => x.trim()).filter(Boolean),
+    window_days: document.getElementById("t_window_days").value,
+    deadline: document.getElementById("t_deadline").value.trim(),
+  };
+  try { await postJSON("/api/tasks", body);
+    ["t_title","t_content","t_images","t_tags","t_deadline"].forEach(id => document.getElementById(id).value = "");
+    showMsg("taskMsg", "已添加任务并自动排期，默认未授权", true); await refresh(); }
+  catch (err) { showMsg("taskMsg", err.message, false); }
+};
+document.getElementById("btnReschedule").onclick = async () => {
+  try { await postJSON("/api/tasks/reschedule"); showMsg("taskMsg", "已按真实账本重排", true); await refresh(); }
+  catch (err) { showMsg("taskMsg", err.message, false); }
+};
+
+document.addEventListener("change", async e => {
+  const el = e.target;
+  if (el.dataset && el.dataset.act === "auth") {
+    try { await postJSON("/api/tasks/" + el.dataset.id + "/authorize", {authorized: el.checked}); await refresh(); }
+    catch (err) { showMsg("taskMsg", err.message, false); }
+  }
+});
+document.addEventListener("click", async e => {
+  const el = e.target.closest("button[data-act]");
+  if (!el) return;
+  const id = el.dataset.id, act = el.dataset.act;
+  try {
+    if (act === "dry") await postJSON("/api/tasks/" + id + "/dry-run");
+    else if (act === "cancel") await postJSON("/api/tasks/" + id + "/cancel");
+    else if (act === "resolve-done") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"done"});
+    else if (act === "resolve-retry") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"retry"});
+    else return;
+    await refresh();
+  } catch (err) { showMsg("taskMsg", err.message, false); }
+});
+
+document.querySelectorAll(".top-tabs .tab").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".top-tabs .tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  const view = btn.dataset.view;
+  document.getElementById("browseView").style.display = view === "browse" ? "" : "none";
+  document.getElementById("publishView").style.display = view === "publish" ? "" : "none";
+}));
+document.querySelectorAll(".tabs .tab").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".tabs .tab").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
   currentTab = btn.dataset.tab;
   document.getElementById("runsPanel").style.display = currentTab === "runs" ? "" : "none";
