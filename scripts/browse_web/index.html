@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浏览定时任务管理</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --border: #e5e8ee;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --soft: #f3f4f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+          padding: 20px 22px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(16,24,40,.03); }
+  .card h2 { margin: 0 0 16px; font-size: 15px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+           font-size: 12px; font-weight: 500; background: var(--soft); color: var(--muted); }
+  .badge.ok { background: #dcfce7; color: #15803d; }
+  .badge.busy { background: #fef3c7; color: #b45309; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  input[type=text], input[type=number] { width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+          border-radius: 8px; font: inherit; color: var(--text); background: #fff; }
+  input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .btn { padding: 8px 15px; border-radius: 8px; border: 1px solid var(--border); background: #fff;
+         color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+  .btn:hover { background: var(--soft); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn.danger { color: var(--danger); border-color: #fecaca; }
+  .btn.danger:hover { background: #fef2f2; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .switch { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-weight: 500; }
+  .switch input { width: 36px; height: 20px; accent-color: var(--primary); cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .msg { font-size: 13px; padding: 9px 12px; border-radius: 8px; display: none; }
+  .msg.show { display: block; }
+  .msg.ok { background: #dcfce7; color: #15803d; }
+  .msg.err { background: #fee2e2; color: #b91c1c; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { padding: 5px 12px; border-radius: 8px; border: 0; background: transparent; color: var(--muted);
+         font: inherit; font-weight: 500; cursor: pointer; }
+  .tab.active { background: var(--soft); color: var(--text); }
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  @media (max-width: 720px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>浏览定时任务管理</h1>
+      <div class="sub">小红书首页只读浏览 · 内置调度，无需系统 cron</div>
+    </div>
+    <div id="clock" class="muted mono"></div>
+  </header>
+
+  <div class="card">
+    <h2>运行状态</h2>
+    <div class="row">
+      <label class="switch"><input type="checkbox" id="enabled"> 启用定时调度</label>
+      <span id="runBadge" class="badge"></span>
+      <span id="nextBadge" class="badge"></span>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <button id="btnRun" class="btn primary">立即运行一次</button>
+      <button id="btnRunFast" class="btn">立即运行（跳过抖动）</button>
+      <button id="btnStop" class="btn danger">停止当前运行</button>
+    </div>
+    <div id="actionMsg" class="msg" style="margin-top:12px"></div>
+    <div id="todayPlan" class="hint"></div>
+  </div>
+
+  <div class="card">
+    <h2>定时规则</h2>
+    <div class="grid">
+      <div style="grid-column: span 2">
+        <label>每天触发时间点（HH:MM，逗号分隔）</label>
+        <input type="text" id="times" placeholder="10:00, 14:00, 17:00">
+      </div>
+      <div>
+        <label>抖动最小（分钟）</label>
+        <input type="number" id="jitter_min" min="0">
+      </div>
+      <div>
+        <label>抖动最大（分钟）</label>
+        <input type="number" id="jitter_max" min="0">
+      </div>
+      <div>
+        <label>浏览时长（分钟）</label>
+        <input type="number" id="duration_min" min="0">
+      </div>
+      <div>
+        <label>拉取最小间隔（分钟）</label>
+        <input type="number" id="interval_min" min="0">
+      </div>
+      <div>
+        <label>拉取最大间隔（分钟）</label>
+        <input type="number" id="interval_max" min="0">
+      </div>
+      <div>
+        <label>最小运行间隔（分钟）</label>
+        <input type="number" id="min_interval" min="0">
+      </div>
+      <div>
+        <label>最多记录条数</label>
+        <input type="number" id="max_items" min="1">
+      </div>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <button id="btnSave" class="btn primary">保存规则</button>
+      <span class="hint" style="margin:0">保存后重排当天计划，立即生效</span>
+    </div>
+    <div id="saveMsg" class="msg" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>记录</h2>
+    <div class="tabs">
+      <button class="tab active" data-tab="runs">调度运行日志</button>
+      <button class="tab" data-tab="feeds">浏览内容摘要</button>
+    </div>
+    <div id="runsPanel"></div>
+    <div id="feedsPanel" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+const FIELDS = ["times","jitter_min","jitter_max","duration_min","interval_min",
+                "interval_max","min_interval","max_items"];
+let currentTab = "runs";
+
+function showMsg(id, text, ok) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = "msg show " + (ok ? "ok" : "err");
+  setTimeout(() => el.classList.remove("show"), 5000);
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const d = await r.json();
+  if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : (d.error || r.statusText));
+  return d;
+}
+
+function renderStatus(s) {
+  document.getElementById("enabled").checked = s.config.enabled;
+  for (const k of FIELDS) {
+    const v = s.config[k];
+    document.getElementById(k).value = Array.isArray(v) ? v.join(", ") : v;
+  }
+  const badge = document.getElementById("runBadge");
+  if (s.running) {
+    badge.className = "badge busy";
+    badge.innerHTML = '<span class="dot"></span> 运行中 (PID ' + s.pid + ')';
+  } else {
+    badge.className = "badge ok";
+    badge.innerHTML = '<span class="dot"></span> 空闲';
+  }
+  document.getElementById("nextBadge").textContent = s.next_due
+    ? "下次执行 " + s.next_due.replace("T", " ") : "今日无待执行计划";
+  const plan = (s.plan || []).map(p =>
+    `${p.base} → ${p.due ? p.due.slice(11,16) : "已处理"} (${String(p.status).replace("skipped:", "跳过: ")})`
+  ).join(" · ");
+  document.getElementById("todayPlan").textContent = plan ? "今日计划：" + plan : "";
+}
+
+function renderRuns(list) {
+  if (!list.length) { document.getElementById("runsPanel").innerHTML = '<p class="muted">暂无运行记录</p>'; return; }
+  let rows = "";
+  for (const e of list) {
+    let desc = "";
+    if (e.event === "start") desc = `启动 ${e.source === "manual" ? "手动" : "定时"}${e.no_jitter ? " (跳过抖动)" : ""}`;
+    else if (e.event === "finish") desc = `结束 · 耗时 ${e.duration_sec ?? "?"}s · 退出码 ${e.returncode}` + (e.error ? `<br><span class="muted">${esc(e.error)}</span>` : "");
+    else desc = esc(e.event) + (e.error ? ": " + esc(e.error) : "");
+    rows += `<tr><td class="mono">${esc((e.time||"").replace("T"," "))}</td><td>${desc}</td><td class="mono muted">${e.pid ?? ""}</td></tr>`;
+  }
+  document.getElementById("runsPanel").innerHTML =
+    `<table><thead><tr><th style="width:170px">时间</th><th>事件</th><th style="width:70px">PID</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderFeeds(list) {
+  if (!list.length) { document.getElementById("feedsPanel").innerHTML = '<p class="muted">暂无浏览记录</p>'; return; }
+  let html = "";
+  for (const r of list) {
+    const items = (r.items || []).map(it =>
+      `<li><a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title)}</a> — ${esc(it.author)} <span class="muted">(点赞 ${esc(it.liked_count)})</span></li>`
+    ).join("");
+    html += `<div style="margin-bottom:14px"><div class="muted mono" style="margin-bottom:4px">${esc(r.time)} · ${r.rounds ?? "?"} 次拉取 · 去重 ${r.unique ?? "?"} 条</div><ul style="margin:0;padding-left:20px">${items}</ul></div>`;
+  }
+  document.getElementById("feedsPanel").innerHTML = html;
+}
+
+async function refresh() {
+  try {
+    const [s, logs] = await Promise.all([getJSON("/api/status"), getJSON("/api/logs")]);
+    renderStatus(s);
+    renderRuns(logs.runs);
+    renderFeeds(logs.feeds);
+    document.getElementById("clock").textContent = s.server_time.replace("T", " ");
+    document.getElementById("btnStop").disabled = !s.running;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+document.getElementById("enabled").addEventListener("change", async e => {
+  try { await getJSON("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({enabled: e.target.checked})}); await refresh(); }
+  catch (err) { showMsg("actionMsg", err.message, false); }
+});
+
+document.getElementById("btnSave").addEventListener("click", async () => {
+  const patch = {enabled: document.getElementById("enabled").checked};
+  for (const k of FIELDS) patch[k] = document.getElementById(k).value;
+  try { await getJSON("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify(patch)}); showMsg("saveMsg", "已保存并重排当天计划", true); await refresh(); }
+  catch (err) { showMsg("saveMsg", err.message, false); }
+});
+
+async function runNow(noJitter) {
+  try { const r = await getJSON("/api/run", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({no_jitter: noJitter})});
+    showMsg("actionMsg", r.started ? `已启动 (PID ${r.pid})` : r.reason, r.started);
+    await refresh(); }
+  catch (err) { showMsg("actionMsg", err.message, false); }
+}
+document.getElementById("btnRun").onclick = () => runNow(false);
+document.getElementById("btnRunFast").onclick = () => runNow(true);
+document.getElementById("btnStop").onclick = async () => {
+  try { const r = await getJSON("/api/stop", {method:"POST"});
+    showMsg("actionMsg", r.stopped ? "已发送停止信号" : r.reason, r.stopped); await refresh(); }
+  catch (err) { showMsg("actionMsg", err.message, false); }
+};
+
+document.querySelectorAll(".tab").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  currentTab = btn.dataset.tab;
+  document.getElementById("runsPanel").style.display = currentTab === "runs" ? "" : "none";
+  document.getElementById("feedsPanel").style.display = currentTab === "feeds" ? "" : "none";
+}));
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>
