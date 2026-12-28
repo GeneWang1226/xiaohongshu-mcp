@@ -17,3 +17,19 @@ services:
       - AUTH_TOKEN=${AUTH_TOKEN:-}
     ports:
       - "18060:18060"
+
+  browse-web:
+    build:
+      context: ..
+      dockerfile: scripts/browse_web/Dockerfile
+    container_name: browse-web
+    restart: unless-stopped
+    depends_on:
+      - xiaohongshu-mcp
+    environment:
+      - TZ=Asia/Shanghai
+      - XHS_BASE_URL=http://xiaohongshu-mcp:18060
+    volumes:
+      - ./data:/app/docker/data
+    ports:
+      - "18061:18061"

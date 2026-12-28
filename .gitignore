@@ -58,3 +58,6 @@ debug/
 .venv/
 __pycache__/
 *.pyc
+
+# 项目数据与工作记录
+.workbuddy/

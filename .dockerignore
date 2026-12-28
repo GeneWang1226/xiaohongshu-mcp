@@ -14,3 +14,7 @@ docker
 .DS_Store
 
 cookies.json
+.workbuddy
+.venv
+__pycache__
+*.pyc

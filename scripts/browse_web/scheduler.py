@@ -1,6 +1,7 @@
 """定时浏览调度器：按配置的时间点安排只读浏览子进程运行。"""
 
 import json
+import os
 import random
 import re
 import subprocess
@@ -156,6 +157,7 @@ class Scheduler:
                 return {"started": False, "reason": f"距上次运行不足 {cfg['min_interval']} 分钟，请 {wait} 分钟后再试"}
 
             cmd = [sys.executable, str(BROWSE_SCRIPT),
+                   "--base-url", os.getenv("XHS_BASE_URL", "http://127.0.0.1:18060"),
                    "--duration-min", str(cfg["duration_min"]),
                    "--interval-min", str(cfg["interval_min"]),
                    "--interval-max", str(cfg["interval_max"]),
