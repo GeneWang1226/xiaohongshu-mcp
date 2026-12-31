@@ -1,7 +1,5 @@
 """FastAPI 应用：浏览调度、发帖排期、消息评论与 MCP 服务管理的统一 Web 接口与页面。"""
 
-import json
-import urllib.request
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -9,9 +7,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from intent_api import agent_call, agent_request, test_texts
 from mcp_registry import MCPRegistry
 from mcp_server import CombinedASGI, create_mcp_server
-from message_center import MessageCenter, intent_agent_url
+from message_center import MessageCenter
 from scheduler import INDEX_FILE, Scheduler, tail_jsonl
 from task_scheduler import PublishPlanner
 
@@ -263,19 +262,11 @@ def dry_run_message_reply(reply_id: str):
 
 # ---------- 独立意图 Agent 管理（密钥由 Web 接管，转发给 18062） ----------
 
-def _agent_request(method, path, body=None, timeout=10):
-    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(intent_agent_url() + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
-
-
 @app.get("/api/intent/overview")
 def intent_overview():
     try:
-        health = _agent_request("GET", "/health")
-        config = _agent_request("GET", "/config")
+        health = agent_request("GET", "/health")
+        config = agent_request("GET", "/config")
     except Exception as e:
         health, config = {"available": False, "error": str(e)[:200]}, {}
     snap = messages.snapshot()
@@ -289,7 +280,7 @@ def intent_overview():
 @app.post("/api/intent/config")
 def intent_config(patch: dict[str, Any]):
     try:
-        out = _agent_request("POST", "/config", patch, timeout=15)
+        out = agent_request("POST", "/config", patch, timeout=15)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"意图 Agent 不可达: {str(e)[:200]}")
     if not out.get("ok"):
@@ -316,9 +307,32 @@ def intent_mark(data: dict[str, Any]):
 @app.post("/api/intent/calibrate")
 def intent_calibrate():
     try:
-        return _agent_request("GET", "/calibrate", timeout=180)
+        return agent_request("GET", "/calibrate", timeout=180)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e)[:200])
+
+
+# ---------- Agent 测试区（纯只读，只调 embedding/rerank，不触碰收件箱与账本） ----------
+
+@app.post("/api/intent/classify")
+def intent_classify(data: dict[str, Any]):
+    text = test_texts([data.get("text", "")])[0]
+    return agent_call("POST", "/classify", {"text": text})
+
+
+@app.post("/api/intent/classify/batch")
+def intent_classify_batch(data: dict[str, Any]):
+    texts = test_texts(data.get("texts", ""))
+    results = agent_call("POST", "/classify/batch", {"texts": texts}, timeout=180)
+    if not isinstance(results, list) or len(results) != len(texts):
+        raise HTTPException(status_code=502, detail="意图 Agent 返回结果数量不符")
+    return {"texts": texts,
+            "results": [dict(text=t, **(r if isinstance(r, dict) else {})) for t, r in zip(texts, results)]}
+
+
+@app.post("/api/intent/warmup")
+def intent_warmup():
+    return agent_call("POST", "/warmup", {}, timeout=10)
 
 
 # ---------- MCP 服务管理 ----------

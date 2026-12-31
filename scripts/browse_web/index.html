@@ -107,10 +107,32 @@
   .divider { height: 1px; background: var(--border); margin: 16px 0; }
   a { color: var(--primary); text-decoration: none; }
   a:hover { text-decoration: underline; }
+  /* Agent 测试区 */
+  .agent-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .agent-summary .stat .n { font-size: 16px; word-break: break-all; }
+  .layer-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+                margin-bottom: 10px; background: #fff; border-left: 3px solid var(--border); }
+  .layer-card.hit { border-left-color: var(--ok); }
+  .layer-card.abstain { border-left-color: var(--warn); }
+  .layer-card .lh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .layer-card .ln { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .layer-card .ld { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .score-row { display: grid; grid-template-columns: 140px 1fr 58px; gap: 10px;
+               align-items: center; font-size: 12px; margin-top: 6px; }
+  .score-row .bar { height: 6px; background: var(--soft); border-radius: 999px; overflow: hidden; }
+  .score-row .bar > i { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+  .score-row .bar > i.top { background: var(--ok); }
+  .score-row .sv { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
+  .sample-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+                 background: #fff; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .sample-chip:hover { border-color: var(--primary); color: var(--primary); }
+  details.raw { margin-top: 12px; }
+  details.raw summary { cursor: pointer; font-size: 12px; color: var(--muted); }
   @media (max-width: 880px) {
-    .grid, .grid3, .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    .grid, .grid3, .stat-grid, .agent-summary { grid-template-columns: repeat(2, 1fr); }
     header { flex-direction: column; } .head-right { text-align: left; }
     .chips { justify-content: flex-start; }
+    .score-row { grid-template-columns: 100px 1fr 48px; }
   }
 </style>
 </head>
@@ -119,7 +141,7 @@
   <header>
     <div>
       <h1>小红书任务与 MCP 管理台</h1>
-      <div class="sub">只读浏览 · 内容排期 · 消息评论 · MCP 服务，一个页面统一管理</div>
+      <div class="sub">只读浏览 · 内容排期 · 消息评论 · Agent 测试 · MCP 服务，一个页面统一管理</div>
     </div>
     <div class="head-right">
       <div id="clock" class="muted mono"></div>
@@ -131,6 +153,7 @@
     <button class="tab active" data-view="browse">只读浏览调度</button>
     <button class="tab" data-view="publish">发帖任务计划 <span class="count" id="tabPubCount">0</span></button>
     <button class="tab" data-view="messages">消息与评论 <span class="count" id="tabMsgCount">0</span></button>
+    <button class="tab" data-view="agent">Agent 测试区</button>
     <button class="tab" data-view="mcp">MCP 服务 <span class="count" id="tabMcpCount">0</span></button>
   </div>
 
@@ -348,6 +371,54 @@
     <div class="card">
       <h2>回复真实请求账本</h2>
       <div id="replyLedgerPanel"></div>
+    </div>
+  </div>
+
+  <div id="agentView" style="display:none">
+    <div class="card">
+      <h2>向量后端 <span class="h2-note">独立 18062 服务 · 只读探测，不下发密钥</span>
+        <button id="btnAgentWarmup" class="btn sm">重新预热样例向量</button></h2>
+      <div id="agentNotice" class="notice safe"></div>
+      <div id="agentStats" class="stat-grid"></div>
+      <div id="agentLayers" style="margin-top:14px"></div>
+      <div class="hint">测试区只调用 embedding / rerank 接口做意图识别：不读收件箱、不写账本、不生成话术、不授权、不向小红书发出任何请求。</div>
+    </div>
+
+    <div class="card">
+      <h2>单条测试 <span class="h2-note">查看 4 层漏斗的逐层得分与判定轨迹</span></h2>
+      <label for="agentText">输入一条评论 / 私信文本</label>
+      <textarea id="agentText" rows="3" placeholder="例如：这个多少钱，能给个报价吗"></textarea>
+      <div class="row" style="margin-top:12px">
+        <button id="btnAgentRun" class="btn primary">运行分类</button>
+        <button id="btnAgentClear" class="btn">清空</button>
+        <span class="hint" style="margin:0">快捷样例</span>
+        <span id="agentSamples" class="row" style="gap:6px"></span>
+      </div>
+      <div id="agentMsg" class="msg"></div>
+      <div id="agentResult" style="display:none"></div>
+    </div>
+
+    <div class="card">
+      <h2>批量测试 <span class="h2-note">每行一条，最多 50 条；一次批量请求，逐条走完整漏斗</span></h2>
+      <label for="agentBatch">批量文本</label>
+      <textarea id="agentBatch" rows="7" placeholder="每行一条评论文本"></textarea>
+      <div class="row" style="margin-top:12px">
+        <button id="btnAgentBatch" class="btn primary">批量分类</button>
+        <button id="btnAgentBatchSample" class="btn">填入示例集</button>
+        <span id="agentBatchCount" class="hint" style="margin:0"></span>
+      </div>
+      <div id="agentBatchMsg" class="msg"></div>
+      <div id="agentBatchPanel"></div>
+    </div>
+
+    <div class="card">
+      <h2>校准样本 <span class="h2-note">内置标注集，换模型或补样例后用来复核效果</span></h2>
+      <div class="row">
+        <button id="btnAgentCalibrate" class="btn">跑校准样本</button>
+        <span class="hint" style="margin:0">只读：不改动样例库、阈值与任何配置</span>
+      </div>
+      <div id="agentCalMsg" class="msg"></div>
+      <div id="agentCalPanel"></div>
     </div>
   </div>
 
@@ -727,6 +798,125 @@ function renderIntent(i, s) {
     ? `已保存 ${c.api_key_hint || ""}，留空表示不修改` : "由 Web 保存到 docker/data/intent_agent.json";
 }
 
+/* ---------- Agent 测试区 ---------- */
+const AGENT_PRIORITY_TEXT = {high:"业务咨询", optional:"高质量互动", review:"风险·需复核",
+                             none:"噪声·不回", unknown:"未分类"};
+const AGENT_SAMPLES = [
+  {label:"业务·问价", text:"这个卖多少钱呀，有价目表吗"},
+  {label:"业务·合作", text:"想谈商务合作，请问怎么对接"},
+  {label:"风险敏感", text:"你们这是虚假宣传吧，我要投诉"},
+  {label:"高质量互动", text:"请问第二步具体怎么操作，能展开讲讲吗"},
+  {label:"噪声", text:"哈哈哈"},
+  {label:"临界·短赞", text:"蹲"}
+];
+const AGENT_BATCH_SAMPLE = AGENT_SAMPLES.map(x => x.text).join("\n") + "\n先收藏了，慢慢看\n这个搭配很适合日常通勤\n能定制吗，想预约一下\n你们要不要加个微信私聊";
+const anum = (v, d = 3) => Number(v ?? 0).toFixed(d);
+function agentBadge(o) {
+  const p = o.priority || "unknown";
+  return `<span class="badge ${PRIORITY_CLASS[p] ?? ""}"><span class="dot"></span>${esc(AGENT_PRIORITY_TEXT[p] || "未分类")}</span>`;
+}
+function agentRoute(o) { return esc((o.route || []).join(" → ") || "—"); }
+
+function renderAgent(i) {
+  const h = i.health || {}, c = i.config || {}, w = h.warmup || {}, layers = h.layers || [];
+  const ready = h.available && w.built > 0;
+  const notice = document.getElementById("agentNotice");
+  notice.className = "notice " + (ready ? "safe" : "");
+  notice.textContent = ready
+    ? `向量后端 ${h.backend || ""} 已就绪，${layers.length} 层样例向量常驻内存；${(h.rerank || {}).configured ? "临界样本由 " + ((h.rerank || {}).model || "rerank") + " 仲裁" : "未启用 rerank"}。`
+    : (w.running ? "样例向量预热中，稍等片刻再运行测试。"
+                 : "意图 Agent 不可用或未配置密钥 / 未完成预热。请到「消息与评论 → 意图 Agent」填入 API 密钥并保存，或在上方重新预热。")
+      + (w.error ? ` 预热异常：${w.error}` : "");
+  document.getElementById("agentStats").innerHTML = [
+    ["向量后端", h.backend || "—"], ["路由层数", layers.length],
+    ["样例总数", h.sample_count || 0], ["已预热层", `${w.built || 0}/${layers.length}`],
+    ["默认阈值", h.threshold ?? "—"], ["默认 margin", h.margin ?? "—"],
+    ["阈值缩放", h.threshold_scale ?? "—"], ["密钥", c.api_key_set ? `已保存 ${c.api_key_hint || ""}` : "未设置"]
+  ].map(([k, v]) => `<div class="stat"><div class="n">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("");
+  document.getElementById("agentLayers").innerHTML =
+    `<div class="hint" style="margin-bottom:8px">路由级联顺序 · 漏斗式 abstain：某层不自信继续下一层，末端才判「未判定」</div>` +
+    (layers.length ? layers.map((l, n) => `<div class="server" style="margin-bottom:8px">
+      <div class="row" style="gap:8px">
+        <span class="name mono">${n + 1}. ${esc(l.name)}</span>
+        <span class="badge info">${esc(Object.entries(l.labels || {}).map(([k, v]) => k + ":" + v).join(" · "))}</span>
+        <span class="badge">阈值 ${esc(l.threshold)}</span>
+        <span class="badge">margin ${esc(l.margin)}</span>
+      </div>
+      <div class="meta">${esc(l.desc || "")}</div></div>`).join("")
+      : empty("未读取到层配置，检查意图 Agent 服务是否启动"));
+}
+
+function agentLayerCards(layers) {
+  return (layers || []).map(l => {
+    const scores = Object.entries(l.scores || {}).sort((a, b) => b[1] - a[1]);
+    return `<div class="layer-card ${l.confident ? "hit" : "abstain"}">
+      <div class="lh">
+        <span class="ln">${esc(l.layer)}</span>
+        <span class="badge ${l.confident ? "ok" : "busy"}">${l.confident ? "命中" : "未达闸门"} · ${esc(l.best_label)}</span>
+        <span class="muted mono">best ${esc(l.best_score)} · 2nd ${esc(l.second_score)} · margin ${esc(l.margin)} / 需 ≥ ${esc(l.min_margin)} · 阈值 ${esc(l.threshold)}</span>
+        ${l.arbitrated_by ? `<span class="badge info">rerank 仲裁</span>` : ""}
+        ${l.rerank_error ? `<span class="badge err">rerank 失败</span>` : ""}
+      </div>
+      <div style="margin-top:8px">${scores.map(([k, v], n) => `
+        <div class="score-row"><span class="mono muted">${esc(k)}</span>
+          <span class="bar"><i class="${n === 0 ? "top" : ""}" style="width:${Math.max(0, Math.min(100, Number(v) * 100))}%"></i></span>
+          <span class="sv">${anum(v, 4)}</span></div>`).join("")}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderAgentResult(o) {
+  const box = document.getElementById("agentResult");
+  box.style.display = "block";
+  const d = o.intent_detail || {};
+  const stats = [
+    ["判定分级", agentBadge(o)], ["置信度", anum(o.confidence)],
+    ["领先 margin", anum(o.margin)], ["路由轨迹", `<span class="mono">${agentRoute(o)}</span>`],
+    ["rerank 仲裁", o.rerank_used ? "已触发" : "未触发"], ["意图细分", esc(d.label || "—")],
+    ["向量后端", esc(o.backend || "—")],
+    ["状态", o.error ? `<span class="badge err">${esc(o.error)}</span>` : (o.available ? "正常" : "后端不可用")]
+  ];
+  box.innerHTML = `<div class="divider"></div>
+    <div class="agent-summary">${stats.map(([k, v]) => `<div class="stat"><div class="n">${v}</div><div class="k">${esc(k)}</div></div>`).join("")}</div>
+    <h2 style="margin-top:20px">逐层判定 <span class="h2-note">质心 + 逐条样例的最大余弦，双闸门 threshold + margin</span></h2>
+    ${(o.layers || []).length ? agentLayerCards(o.layers) : empty("没有逐层数据，检查后端是否可用")}
+    <details class="raw"><summary>查看原始 JSON</summary><pre id="agentRaw" class="code">${esc(JSON.stringify(o, null, 2))}</pre></details>`;
+}
+
+function renderAgentBatch(rows) {
+  document.getElementById("agentBatchPanel").innerHTML = !rows.length ? "" :
+    `<div class="divider"></div><table><thead><tr>
+      <th>文本</th><th style="width:120px">分级</th><th style="width:80px">置信度</th>
+      <th style="width:80px">margin</th><th>路由轨迹</th><th style="width:90px">rerank</th>
+      <th style="width:120px">意图细分</th></tr></thead><tbody>` +
+    rows.map(r => `<tr>
+      <td><div class="task-title">${esc(r.text)}</div>${r.error ? `<div class="muted mono">${esc(r.error)}</div>` : ""}</td>
+      <td>${agentBadge(r)}</td><td class="mono">${anum(r.confidence)}</td><td class="mono">${anum(r.margin)}</td>
+      <td class="mono muted">${agentRoute(r)}</td>
+      <td>${r.rerank_used ? `<span class="badge info">已触发</span>` : `<span class="muted">—</span>`}</td>
+      <td class="mono muted">${esc((r.intent_detail || {}).label || "—")}</td></tr>`).join("") + "</tbody></table>";
+}
+
+function renderAgentCal(r) {
+  const rows = r.rows || [], bad = rows.filter(x => x.expected !== x.got);
+  document.getElementById("agentCalPanel").innerHTML = `
+    <div class="divider"></div>
+    <div class="row" style="gap:10px">
+      <span class="badge ${bad.length ? "busy" : "ok"}">命中 ${r.hit}/${r.total}（${(Number(r.accuracy || 0) * 100).toFixed(0)}%）</span>
+      <span class="badge info">${esc(r.backend || "")}</span>
+      <span class="hint" style="margin:0">偏差行标红；若换模型或补样例，可用这里复核，再调整阈值缩放</span>
+    </div>
+    <table style="margin-top:12px"><thead><tr><th>校准文本</th><th style="width:100px">期望</th>
+      <th style="width:100px">实得</th><th style="width:80px">置信度</th><th style="width:80px">margin</th>
+      <th>路由轨迹</th><th style="width:80px">rerank</th></tr></thead><tbody>` +
+    rows.map(x => `<tr${x.expected !== x.got ? ' style="background:#fef2f2"' : ""}>
+      <td>${esc(x.text)}</td><td class="mono">${esc(x.expected)}</td>
+      <td class="mono">${esc(x.got)}</td><td class="mono">${anum(x.confidence)}</td>
+      <td class="mono">${anum(x.margin)}</td><td class="mono muted">${esc((x.route || []).join(" → "))}</td>
+      <td>${x.rerank_used ? `<span class="badge info">已触发</span>` : `<span class="muted">—</span>`}</td></tr>`).join("") +
+    "</tbody></table>";
+}
+
 /* ---------- MCP 服务管理 ---------- */
 function renderMCP(s) {
   mcpSnapshot = s;
@@ -821,6 +1011,7 @@ async function refresh() {
     if (currentView === "browse") jobs.push(getJSON("/api/logs"));
     if (currentView === "publish") jobs.push(getJSON("/api/tasks"));
     if (currentView === "messages") jobs.push(getJSON("/api/messages"), getJSON("/api/intent/overview"));
+    if (currentView === "agent") jobs.push(getJSON("/api/intent/overview"));
     if (currentView === "mcp") jobs.push(getJSON("/api/mcp/overview"));
     const out = await Promise.all(jobs);
     const s = out[0];
@@ -830,6 +1021,7 @@ async function refresh() {
     if (currentView === "browse") { renderRuns(out[1].runs); renderFeeds(out[1].feeds); }
     if (currentView === "publish") renderPub(out[1]);
     if (currentView === "messages") { renderMessages(out[1]); renderIntent(out[2], out[1]); }
+    if (currentView === "agent") renderAgent(out[1]);
     if (currentView === "mcp") renderMCP(out[1]);
   } catch (e) { console.error(e); }
 }
@@ -954,6 +1146,73 @@ document.getElementById("btnIntentCalibrate").onclick = async () => {
                   : "全部命中，无需调整样例或阈值");
     showMsg("intentMsg", `校准完成：${r.hit}/${r.total}`, bad.length === 0); }
   catch (err) { box.textContent = err.message; showMsg("intentMsg", err.message, false); }
+};
+/* Agent 测试区交互 */
+document.getElementById("agentSamples").innerHTML = AGENT_SAMPLES
+  .map(s => `<button class="sample-chip" data-sample="${esc(s.text)}">${esc(s.label)}</button>`).join("");
+document.getElementById("agentSamples").addEventListener("click", e => {
+  const chip = e.target.closest("[data-sample]");
+  if (chip) document.getElementById("agentText").value = chip.dataset.sample;
+});
+document.getElementById("btnAgentWarmup").onclick = async () => {
+  try { await postJSON("/api/intent/warmup", {});
+    showMsg("agentMsg", "已触发样例向量预热，稍后自动刷新状态", true);
+    setTimeout(refresh, 2000); }
+  catch (err) { showMsg("agentMsg", err.message, false); }
+};
+document.getElementById("btnAgentRun").onclick = async () => {
+  const text = document.getElementById("agentText").value.trim();
+  if (!text) { showMsg("agentMsg", "请先输入或点选一条测试文本", false); return; }
+  const btn = document.getElementById("btnAgentRun");
+  btn.disabled = true; btn.textContent = "分类中…";
+  try {
+    const o = await postJSON("/api/intent/classify", {text});
+    renderAgentResult(o);
+    showMsg("agentMsg", `分级 ${AGENT_PRIORITY_TEXT[o.priority] || o.priority}，置信度 ${anum(o.confidence)}，轨迹 ${(o.route || []).join(" → ")}`, !o.error);
+  } catch (err) {
+    document.getElementById("agentResult").style.display = "none";
+    showMsg("agentMsg", err.message, false);
+  } finally { btn.disabled = false; btn.textContent = "运行分类"; }
+};
+document.getElementById("btnAgentClear").onclick = () => {
+  document.getElementById("agentText").value = "";
+  document.getElementById("agentResult").style.display = "none";
+};
+function agentBatchTexts() {
+  return document.getElementById("agentBatch").value.split("\n").map(x => x.trim()).filter(Boolean);
+}
+document.getElementById("agentBatch").addEventListener("input", () => {
+  document.getElementById("agentBatchCount").textContent = `${agentBatchTexts().length} 条待测试`;
+});
+document.getElementById("btnAgentBatchSample").onclick = () => {
+  document.getElementById("agentBatch").value = AGENT_BATCH_SAMPLE;
+  document.getElementById("agentBatchCount").textContent = `${agentBatchTexts().length} 条待测试`;
+};
+document.getElementById("btnAgentBatch").onclick = async () => {
+  const texts = agentBatchTexts();
+  if (!texts.length || texts.length > 50) {
+    showMsg("agentBatchMsg", "请填入 1–50 条文本（每行一条）", false); return; }
+  const btn = document.getElementById("btnAgentBatch");
+  btn.disabled = true; btn.textContent = "批量分类中…";
+  try {
+    const r = await postJSON("/api/intent/classify/batch", {texts});
+    renderAgentBatch(r.results || []);
+    showMsg("agentBatchMsg", `完成 ${(r.results || []).length} 条向量分级`, true);
+  } catch (err) { showMsg("agentBatchMsg", err.message, false); }
+  finally { btn.disabled = false; btn.textContent = "批量分类"; }
+};
+document.getElementById("btnAgentCalibrate").onclick = async () => {
+  const btn = document.getElementById("btnAgentCalibrate");
+  btn.disabled = true; btn.textContent = "校准中…";
+  document.getElementById("agentCalPanel").innerHTML = empty("正在跑内置标注集…");
+  try {
+    const r = await postJSON("/api/intent/calibrate", {});
+    renderAgentCal(r);
+    showMsg("agentCalMsg", `校准完成：${r.hit}/${r.total}`, (r.rows || []).every(x => x.expected === x.got));
+  } catch (err) {
+    document.getElementById("agentCalPanel").innerHTML = "";
+    showMsg("agentCalMsg", err.message, false);
+  } finally { btn.disabled = false; btn.textContent = "跑校准样本"; }
 };
 document.getElementById("btnPoll").onclick = () => poll(null);
 document.getElementById("btnPollCount").onclick = () => poll(false);
@@ -1108,7 +1367,7 @@ document.querySelectorAll(".top-tabs .tab").forEach(btn => btn.addEventListener(
   document.querySelectorAll(".top-tabs .tab").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
   currentView = btn.dataset.view;
-  for (const v of ["browse", "publish", "messages", "mcp"])
+  for (const v of ["browse", "publish", "messages", "agent", "mcp"])
     document.getElementById(v + "View").style.display = v === currentView ? "" : "none";
   refresh();
 }));
