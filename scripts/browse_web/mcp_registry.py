@@ -15,6 +15,7 @@ import urllib.request
 import uuid
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from scheduler import DATA_DIR, load_json, save_json
 
@@ -25,10 +26,11 @@ CONFIG_FILES = {
 }
 BACKUP_DIR = DATA_DIR / "mcp_config_backups"
 
-# 会改变本地状态或触达平台的工具，在线调试默认拒绝
+# 明确只读前缀优先，避免 list_publish_tasks / get_reply_ledger 被误判为写入
+READ_PREFIXES = ("get_", "list_", "check_", "search_", "fetch_", "dry_run_")
 WRITE_PATTERN = re.compile(
-    r"(publish|post_comment|reply|like|favorite|delete|authorize|cancel|resolve|"
-    r"attach|add_|create_|update_|reschedule|run_|stop_|set_|remove_|clear_)", re.I)
+    r"^(publish_|post_|reply_|like_|favorite_|delete_|authorize_|cancel_|resolve_|"
+    r"attach_|add_|create_|update_|reschedule_|run_|stop_|set_|remove_|clear_)", re.I)
 
 HEADERS = {"Content-Type": "application/json",
            "Accept": "application/json, text/event-stream"}
@@ -48,7 +50,8 @@ def parse_jsonrpc(raw):
 
 
 def is_write_tool(name):
-    return bool(WRITE_PATTERN.search(name or ""))
+    n = name or ""
+    return not n.lower().startswith(READ_PREFIXES) and bool(WRITE_PATTERN.match(n))
 
 
 class MCPRegistry:
@@ -144,9 +147,31 @@ class MCPRegistry:
         h = entry.get("headers") or {}
         return {str(k): str(v) for k, v in h.items()} if isinstance(h, dict) else {}
 
+    @staticmethod
+    def _runtime_url(url):
+        """容器内把宿主机视角的 localhost:后端端口 重写为 compose 服务名。
+
+        只影响实际连接；写回 ~/.codebuddy/mcp.json 的仍是宿主机可用的 localhost URL。
+        """
+        base = os.getenv("XHS_BASE_URL", "").rstrip("/")
+        if not base:
+            return url
+        try:
+            target, backend = urlparse(url), urlparse(base)
+            if target.hostname not in ("localhost", "127.0.0.1") or not backend.hostname:
+                return url
+            backend_port = backend.port or (443 if backend.scheme == "https" else 80)
+            if target.port != backend_port:
+                return url
+            return f"{backend.scheme}://{backend.netloc}{target.path or '/mcp'}"
+        except ValueError:
+            return url
+
     def probe(self, name, entry, with_tools=True):
-        url = str(entry.get("url", "")).rstrip("/")
-        info = {"name": name, "url": url, "type": entry.get("type", "http"),
+        configured = str(entry.get("url", "")).rstrip("/")
+        url = self._runtime_url(configured)
+        info = {"name": name, "url": configured, "probe_url": url,
+                "type": entry.get("type", "http"),
                 "ok": False, "latency_ms": 0, "error": "", "server_info": {},
                 "protocol_version": "", "tools": [], "tool_count": 0,
                 "checked_at": datetime.now().isoformat(timespec="seconds")}
@@ -214,7 +239,7 @@ class MCPRegistry:
             raise ValueError("arguments 须为对象")
         if is_write_tool(tool) and not allow_write:
             raise ValueError("该工具会改变状态或触达平台，需显式确认后才可在线调试")
-        data, ms, _ = self._rpc(entry["url"], "tools/call",
+        data, ms, _ = self._rpc(self._runtime_url(entry["url"]), "tools/call",
                                 {"name": tool, "arguments": arguments}, timeout=120,
                                 extra_headers=self._entry_headers(entry))
         if "error" in data:

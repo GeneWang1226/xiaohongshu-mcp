@@ -642,7 +642,7 @@ function renderMCP(s) {
           <span class="badge ${p.ok ? "ok" : "err"}"><span class="dot"></span>${p.ok ? "已连接" : "不可达"}</span>
           <span class="badge info">${p.tool_count} 工具</span>
         </div>
-        <div class="meta mono">${esc(p.url)}</div>
+        <div class="meta mono">${esc(p.url)}${p.probe_url && p.probe_url !== p.url ? `<br><span class="kv">容器内探测：${esc(p.probe_url)}</span>` : ""}</div>
         <div class="meta">${p.ok
           ? `协议 ${esc(p.protocol_version || "—")} · ${esc((p.server_info || {}).name || "")} ${esc((p.server_info || {}).version || "")} · ${p.latency_ms}ms`
           : esc(p.error)}</div>
@@ -671,7 +671,8 @@ function renderToolList() {
   document.getElementById("toolList").innerHTML = !tools.length
     ? empty("没有匹配的工具")
     : tools.map(t => {
-        const write = /publish|post_comment|reply|like|favorite|delete|authorize|cancel|resolve|attach|add_|create_|update_|reschedule|run_|stop_|set_|remove_|clear_/i.test(t.name);
+        const readPrefix = /^(get_|list_|check_|search_|fetch_|dry_run_)/i.test(t.name);
+        const write = !readPrefix && /^(publish_|post_|reply_|like_|favorite_|delete_|authorize_|cancel_|resolve_|attach_|add_|create_|update_|reschedule_|run_|stop_|set_|remove_|clear_)/i.test(t.name);
         return `<div class="tool-item" data-tool="${esc(t.name)}">
           <div class="tool-head"><span class="tn">${esc(t.name)}</span>
             ${write ? '<span class="badge busy">写入</span>' : '<span class="badge ok">只读</span>'}
