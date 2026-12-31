@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>浏览与发帖任务管理</title>
+<title>小红书任务与 MCP 管理台</title>
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --border: #e5e8ee; --text: #1f2937;
@@ -13,13 +13,22 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-  h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
-  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 26px 20px 60px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .head-right { text-align: right; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+          background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 4px 11px; }
+  .chip b { color: var(--text); font-weight: 600; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .chip.good .dot { background: var(--ok); } .chip.bad .dot { background: var(--danger); }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-          padding: 20px 22px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(16,24,40,.03); }
-  .card h2 { margin: 0 0 16px; font-size: 15px; font-weight: 600; }
+          padding: 20px 22px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(16,24,40,.03); }
+  .card h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; display: flex; align-items: center;
+             justify-content: space-between; gap: 12px; }
+  .card h2 .h2-note { font-size: 12px; font-weight: 400; color: var(--muted); }
   .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
            font-size: 12px; font-weight: 500; background: var(--soft); color: var(--muted); }
@@ -37,7 +46,7 @@
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   .btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff;
-         color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+         color: var(--text); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
   .btn:hover { background: var(--soft); }
   .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
   .btn.primary:hover { background: var(--primary-hover); }
@@ -51,6 +60,7 @@
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
   tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #fafbfc; }
   .muted { color: var(--muted); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
   .msg { font-size: 13px; padding: 9px 12px; border-radius: 8px; display: none; margin-top: 12px; }
@@ -61,31 +71,67 @@
   .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
   .tab { padding: 6px 14px; border-radius: 8px; border: 0; background: transparent; color: var(--muted);
          font: inherit; font-weight: 500; cursor: pointer; }
-  .tab.active { background: var(--soft); color: var(--text); }
-  .top-tabs { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+  .top-tabs { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 10px; flex-wrap: wrap; }
+  .top-tabs .tab { padding: 8px 16px; }
   .top-tabs .tab.active { background: var(--primary); color: #fff; }
+  .top-tabs .tab .count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px;
+                          border-radius: 999px; background: rgba(0,0,0,.08); font-size: 11px; }
+  .top-tabs .tab.active .count { background: rgba(255,255,255,.24); }
   .notice { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px;
             padding: 10px 14px; font-size: 13px; margin-bottom: 16px; }
+  .notice.safe { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+  .notice.danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
   .task-title { font-weight: 500; }
   .task-body { color: var(--muted); font-size: 12px; margin-top: 3px; white-space: pre-wrap; }
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat { background: var(--soft); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat .n { font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
+  .stat .k { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .server { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: #fff; }
+  .server:hover { border-color: #cbd5e1; }
+  .server .name { font-weight: 600; }
+  .server .meta { font-size: 12px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+  .tool-item { border: 1px solid var(--border); border-radius: 9px; margin-bottom: 8px; overflow: hidden; }
+  .tool-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; background: #fff; }
+  .tool-head:hover { background: #fafbfc; }
+  .tool-head .tn { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .tool-head .td { color: var(--muted); font-size: 12px; flex: 1;
+                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool-body { display: none; padding: 12px; border-top: 1px solid var(--border); background: #fafbfc; font-size: 12px; }
+  .tool-item.open .tool-body { display: block; }
+  .code { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 12px;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap;
+          word-break: break-all; max-height: 320px; overflow: auto; margin: 0; }
+  .kv { color: var(--muted); font-size: 12px; }
+  .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 13px; }
+  .divider { height: 1px; background: var(--border); margin: 16px 0; }
   a { color: var(--primary); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  @media (max-width: 720px) { .grid, .grid3 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 880px) {
+    .grid, .grid3, .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    header { flex-direction: column; } .head-right { text-align: left; }
+    .chips { justify-content: flex-start; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>浏览与发帖任务管理</h1>
-      <div class="sub">只读浏览调度 · 发帖窗口排期 · 真实请求账本恢复</div>
+      <h1>小红书任务与 MCP 管理台</h1>
+      <div class="sub">只读浏览 · 内容排期 · 消息评论 · MCP 服务，一个页面统一管理</div>
     </div>
-    <div id="clock" class="muted mono"></div>
+    <div class="head-right">
+      <div id="clock" class="muted mono"></div>
+      <div class="chips" id="headChips"></div>
+    </div>
   </header>
 
   <div class="top-tabs">
     <button class="tab active" data-view="browse">只读浏览调度</button>
-    <button class="tab" data-view="publish">发帖任务计划</button>
+    <button class="tab" data-view="publish">发帖任务计划 <span class="count" id="tabPubCount">0</span></button>
+    <button class="tab" data-view="messages">消息与评论 <span class="count" id="tabMsgCount">0</span></button>
+    <button class="tab" data-view="mcp">MCP 服务 <span class="count" id="tabMcpCount">0</span></button>
   </div>
 
   <div id="browseView">
@@ -142,7 +188,7 @@
     <div id="safetyNotice" class="notice"></div>
 
     <div class="card">
-      <h2>安全护栏</h2>
+      <h2>安全护栏 <span class="h2-note">默认关闭且演练，需显式开启</span></h2>
       <div class="row">
         <label class="switch"><input type="checkbox" id="p_enabled"> 启用发帖调度</label>
         <label class="switch"><input type="checkbox" id="p_dry_run"> 演练模式（不发真实请求）</label>
@@ -205,6 +251,127 @@
       <div id="ledgerPanel"></div>
     </div>
   </div>
+
+  <div id="messagesView" style="display:none">
+    <div id="msgNotice" class="notice safe"></div>
+
+    <div class="card">
+      <h2>消息轮询 <span class="h2-note">先看未读数，有评论才拉详情</span></h2>
+      <div id="msgStats" class="stat-grid"></div>
+      <div class="divider"></div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="m_poll_enabled"> 启用低频只读轮询</label>
+        <label class="switch"><input type="checkbox" id="m_fetch_notifications"> 有未读时拉评论详情（会清未读）</label>
+        <label class="switch"><input type="checkbox" id="m_enabled"> 允许真实回复</label>
+        <label class="switch"><input type="checkbox" id="m_dry_run"> 演练模式</label>
+      </div>
+      <div class="grid" style="margin-top:16px">
+        <div><label>轮询间隔（小时）</label><input type="number" id="m_poll_interval_hours" min="1"></div>
+        <div><label>抖动最小（分钟）</label><input type="number" id="m_poll_jitter_min" min="0"></div>
+        <div><label>抖动最大（分钟）</label><input type="number" id="m_poll_jitter_max" min="0"></div>
+        <div><label>通知条数上限</label><input type="number" id="m_notification_limit" min="1"></div>
+        <div><label>允许时段开始</label><input type="text" id="m_active_start" placeholder="09:00"></div>
+        <div><label>允许时段结束</label><input type="text" id="m_active_end" placeholder="21:00"></div>
+        <div><label>每天最多回复</label><input type="number" id="m_max_replies_per_day" min="1"></div>
+        <div><label>相邻回复最小间隔（小时）</label><input type="number" id="m_min_reply_gap_hours" min="0"></div>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button id="btnSaveMsgCfg" class="btn primary">保存护栏</button>
+        <button id="btnPoll" class="btn">立即查看一次</button>
+        <button id="btnPollCount" class="btn">仅读未读数（不清未读）</button>
+      </div>
+      <div id="msgCfgMsg" class="msg"></div>
+      <div id="msgPollInfo" class="hint"></div>
+    </div>
+
+    <div class="card">
+      <h2>收件箱 <span class="h2-note">来自「评论和@」的通知，按 ID 去重</span></h2>
+      <div id="inboxPanel"></div>
+    </div>
+
+    <div class="card">
+      <h2>起草回复</h2>
+      <div class="grid3">
+        <div><label>评论 ID（可从收件箱点「起草回复」带入）</label><input type="text" id="r_comment_id" placeholder="comment_id"></div>
+        <div style="grid-column: span 2"><label>回复话术</label><input type="text" id="r_content" placeholder="人工预置的回复内容，系统不会自动编写"></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="btnAddReply" class="btn primary">添加回复草稿</button>
+        <span class="hint" style="margin:0">草稿默认未授权，不会发送</span>
+      </div>
+      <div id="replyMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>回复任务 <span class="h2-note">逐条授权后才可能发出</span></h2>
+      <div id="repliesPanel"></div>
+    </div>
+
+    <div class="card">
+      <h2>回复真实请求账本</h2>
+      <div id="replyLedgerPanel"></div>
+    </div>
+  </div>
+
+  <div id="mcpView" style="display:none">
+    <div class="card">
+      <h2>服务总览 <span class="h2-note">端点健康、协议与工具数</span>
+        <button id="btnMcpRefresh" class="btn sm">重新探测</button></h2>
+      <div id="mcpStats" class="stat-grid"></div>
+      <div class="divider"></div>
+      <div id="mcpServers" class="grid3"></div>
+      <div id="mcpMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>工具浏览 <span class="h2-note">点击展开查看入参 schema</span></h2>
+      <div class="row" style="margin-bottom:14px">
+        <div style="width:230px"><select id="toolServer"></select></div>
+        <div style="flex:1;min-width:180px"><input type="text" id="toolSearch" placeholder="搜索工具名或描述"></div>
+        <span id="toolCount" class="badge info">0 个工具</span>
+      </div>
+      <div id="toolList"></div>
+    </div>
+
+    <div class="card">
+      <h2>在线调试 <span class="h2-note">写入类工具需显式确认</span></h2>
+      <div class="grid3">
+        <div><label>服务</label><select id="callServer"></select></div>
+        <div style="grid-column: span 2"><label>工具</label><select id="callTool"></select></div>
+      </div>
+      <div style="margin-top:14px"><label>参数（JSON 对象）</label>
+        <textarea id="callArgs" class="mono" style="min-height:90px">{}</textarea></div>
+      <div class="row" style="margin-top:12px">
+        <label class="switch"><input type="checkbox" id="callAllowWrite"> 我确认该操作会改变状态或触达平台</label>
+        <button id="btnCallTool" class="btn primary">执行调用</button>
+      </div>
+      <div id="callMsg" class="msg"></div>
+      <div style="margin-top:12px"><pre id="callResult" class="code">// 调用结果会显示在这里</pre></div>
+    </div>
+
+    <div class="card">
+      <h2>连接配置 <span class="h2-note">WorkBuddy 客户端读取，修改会先备份</span></h2>
+      <div id="configTargets"></div>
+      <div class="divider"></div>
+      <div id="serverRows"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="btnAddServer" class="btn sm">+ 添加一行</button>
+        <button id="btnSaveServers" class="btn primary sm">保存并同步到两个配置</button>
+        <button id="btnProbeNew" class="btn sm">探测新 URL</button>
+      </div>
+      <div id="configMsg" class="msg"></div>
+      <div class="hint">保存会覆盖 <span class="mono">~/.codebuddy/mcp.json</span> 与
+        <span class="mono">~/.workbuddy/mcp.json</span>，旧文件备份到 <span class="mono">docker/data/mcp_config_backups/</span>。
+        WorkBuddy 面板可能需重新打开或重启客户端才会刷新。</div>
+      <div class="divider"></div>
+      <h2 style="font-size:14px">接入片段</h2>
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn sm" id="btnCopyJson">复制 JSON 配置</button>
+        <button class="btn sm" id="btnCopyCli">复制 Claude Code 命令</button>
+      </div>
+      <pre id="snippets" class="code"></pre>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -212,11 +379,18 @@ const FIELDS = ["times","jitter_min","jitter_max","duration_min","interval_min",
                 "interval_max","min_interval","max_items"];
 const PUB_FIELDS = ["active_start","active_end","max_per_day","min_gap_hours",
                     "schedule_lead_hours","max_retries","default_window_days","delivery"];
+const MSG_BOOLS = ["poll_enabled","fetch_notifications","enabled","dry_run"];
+const MSG_FIELDS = ["poll_interval_hours","poll_jitter_min","poll_jitter_max",
+                    "notification_limit","active_start","active_end",
+                    "max_replies_per_day","min_reply_gap_hours"];
 let currentTab = "runs";
-let pubSnapshot = null;
+let currentView = "browse";
+let pubSnapshot = null, msgSnapshot = null, mcpSnapshot = null;
+let toolsCache = {};
 
 function showMsg(id, text, ok) {
   const el = document.getElementById(id);
+  if (!el) return;
   el.textContent = text;
   el.className = "msg show " + (ok ? "ok" : "err");
   setTimeout(() => el.classList.remove("show"), 5000);
@@ -235,7 +409,10 @@ async function postJSON(url, body) {
   return getJSON(url, {method:"POST", headers:{"Content-Type":"application/json"},
                        body: JSON.stringify(body ?? {})});
 }
+const empty = (text) => `<div class="empty">${esc(text)}</div>`;
+const fmt = (s) => esc(String(s || "").replace("T", " "));
 
+/* ---------- 只读浏览 ---------- */
 function renderStatus(s) {
   document.getElementById("enabled").checked = s.config.enabled;
   for (const k of FIELDS) {
@@ -258,20 +435,20 @@ function renderStatus(s) {
   document.getElementById("todayPlan").textContent = plan ? "今日计划：" + plan : "";
 }
 function renderRuns(list) {
-  if (!list.length) { document.getElementById("runsPanel").innerHTML = '<p class="muted">暂无运行记录</p>'; return; }
+  if (!list.length) { document.getElementById("runsPanel").innerHTML = empty("暂无运行记录"); return; }
   let rows = "";
   for (const e of list) {
     let desc = "";
     if (e.event === "start") desc = `启动 ${e.source === "manual" ? "手动" : "定时"}${e.no_jitter ? " (跳过抖动)" : ""}`;
     else if (e.event === "finish") desc = `结束 · 耗时 ${e.duration_sec ?? "?"}s · 退出码 ${e.returncode}` + (e.error ? `<br><span class="muted">${esc(e.error)}</span>` : "");
     else desc = esc(e.event) + (e.error ? ": " + esc(e.error) : "");
-    rows += `<tr><td class="mono">${esc((e.time||"").replace("T"," "))}</td><td>${desc}</td><td class="mono muted">${e.pid ?? ""}</td></tr>`;
+    rows += `<tr><td class="mono">${fmt(e.time)}</td><td>${desc}</td><td class="mono muted">${e.pid ?? ""}</td></tr>`;
   }
   document.getElementById("runsPanel").innerHTML =
     `<table><thead><tr><th style="width:170px">时间</th><th>事件</th><th style="width:70px">PID</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function renderFeeds(list) {
-  if (!list.length) { document.getElementById("feedsPanel").innerHTML = '<p class="muted">暂无浏览记录</p>'; return; }
+  if (!list.length) { document.getElementById("feedsPanel").innerHTML = empty("暂无浏览记录"); return; }
   let html = "";
   for (const r of list) {
     const items = (r.items || []).map(it =>
@@ -282,6 +459,7 @@ function renderFeeds(list) {
   document.getElementById("feedsPanel").innerHTML = html;
 }
 
+/* ---------- 发帖排期 ---------- */
 function renderPub(s) {
   pubSnapshot = s;
   document.getElementById("p_enabled").checked = s.config.enabled;
@@ -289,15 +467,18 @@ function renderPub(s) {
   for (const k of PUB_FIELDS) document.getElementById("p_" + k).value = s.config[k];
   const notice = document.getElementById("safetyNotice");
   if (!s.config.enabled) {
+    notice.className = "notice safe";
     notice.textContent = "安全状态：发帖调度已关闭。即使任务已授权，也不会发出任何真实请求。";
   } else if (s.config.dry_run) {
+    notice.className = "notice";
     notice.textContent = "安全状态：演练模式开启。任务只排期和记录，不调用真实发帖接口。";
   } else {
+    notice.className = "notice danger";
     notice.textContent = "注意：真实发帖已开启！仅已勾选授权的任务会在排期时间提交。请确认内容与频率。";
   }
   const plans = s.plans || [];
   if (!plans.length) {
-    document.getElementById("plansPanel").innerHTML = '<p class="muted">暂无方向内容计划</p>';
+    document.getElementById("plansPanel").innerHTML = empty("暂无方向内容计划");
   } else {
     let html = "";
     for (const p of plans) {
@@ -309,7 +490,7 @@ function renderPub(s) {
           <span class="badge info">草稿 ${sum.draft || 0}</span>
           <span class="badge ok">待执行 ${sum.pending || 0}</span>
           <span class="badge ok">已完成 ${sum.done || 0}</span>
-          <span class="muted mono">隔 ${p.cadence_days} 天 · ${esc(p.created_at.replace("T"," "))}</span>
+          <span class="muted mono">隔 ${p.cadence_days} 天 · ${fmt(p.created_at)}</span>
         </div>
         ${p.notes ? `<div class="task-body">${esc(p.notes)}</div>` : ""}
       </div>`;
@@ -318,7 +499,7 @@ function renderPub(s) {
   }
   const tasks = s.tasks || [];
   if (!tasks.length) {
-    document.getElementById("tasksPanel").innerHTML = '<p class="muted">暂无发帖任务</p>';
+    document.getElementById("tasksPanel").innerHTML = empty("暂无发帖任务");
   } else {
     let rows = "";
     for (const t of tasks) {
@@ -347,7 +528,7 @@ function renderPub(s) {
       const warn = t.warning ? `<br><span style="color:var(--danger)">${esc(t.warning)}</span>` : "";
       const res = t.result_summary ? `<br><span class="muted mono">${esc(t.result_summary.slice(0,160))}</span>` : "";
       const when = t.status === "draft"
-        ? `建议 ${esc(t.suggested_date || "—")}` : (t.planned_at ? esc(t.planned_at.replace("T"," ")) : "—");
+        ? `建议 ${esc(t.suggested_date || "—")}` : fmt(t.planned_at) || "—";
       rows += `<tr>
         <td><div class="task-title">${t.seq ? "#" + t.seq + " " : ""}${esc(t.title)}</div>
             <div class="task-body">${esc(t.content).slice(0,180)}${t.content.length > 180 ? "…" : ""}</div>
@@ -362,14 +543,14 @@ function renderPub(s) {
   }
   const ledger = s.ledger || [];
   if (!ledger.length) {
-    document.getElementById("ledgerPanel").innerHTML = '<p class="muted">暂无账本记录</p>';
+    document.getElementById("ledgerPanel").innerHTML = empty("暂无账本记录");
   } else {
     let rows = "";
     for (const e of ledger) {
       const real = e.event === "intent" && e.mode === "real";
       const summary = e.status ? `status=${e.status}` : (e.resolution ? `resolution=${e.resolution}` :
                        (real ? `mode=real delivery=${e.delivery || ""}` : ""));
-      rows += `<tr><td class="mono" style="width:165px">${esc((e.ts||"").replace("T"," "))}</td>
+      rows += `<tr><td class="mono" style="width:165px">${fmt(e.ts)}</td>
         <td style="width:90px"><span class="badge ${real || e.event === "result" ? "info" : ""}">${esc(e.event)}</span></td>
         <td class="mono muted">${esc(e.task_id || "")}</td><td class="mono">${esc(summary)}${e.error ? " · " + esc(e.error.slice(0,120)) : ""}</td></tr>`;
     }
@@ -378,15 +559,199 @@ function renderPub(s) {
   }
 }
 
+/* ---------- 消息与评论 ---------- */
+function renderMessages(s) {
+  msgSnapshot = s;
+  const c = s.config, st = s.state || {}, unread = st.unread || {};
+  const notice = document.getElementById("msgNotice");
+  if (!c.poll_enabled) notice.className = "notice safe";
+  else if (!c.enabled || c.dry_run) notice.className = "notice";
+  else notice.className = "notice danger";
+  notice.textContent = !c.poll_enabled
+    ? "安全状态：轮询已关闭，服务不会自行查看消息。下方「立即查看一次」由你显式触发。"
+    : (!c.enabled || c.dry_run
+      ? "安全状态：将按低频间隔查看消息；回复调度关闭或处于演练，不会自动回复。"
+      : "注意：真实回复已开启！仅已授权且满足频率上限的回复会被发送。");
+  for (const k of MSG_BOOLS) document.getElementById("m_" + k).checked = c[k];
+  for (const k of MSG_FIELDS) document.getElementById("m_" + k).value = c[k];
+  document.getElementById("msgStats").innerHTML = [
+    ["评论和@", unread.mentions || 0], ["赞和收藏", unread.likes || 0],
+    ["新增关注", unread.connections || 0], ["收件箱", s.inbox.length]
+  ].map(([k, n]) => `<div class="stat"><div class="n">${n}</div><div class="k">${k}</div></div>`).join("");
+  document.getElementById("msgPollInfo").textContent =
+    `上次查看：${st.last_poll_at ? st.last_poll_at.replace("T", " ") : "从未"} · 下次轮询：${st.next_poll_at ? st.next_poll_at.replace("T", " ") : "未安排"}`;
+
+  const inbox = s.inbox || [];
+  document.getElementById("inboxPanel").innerHTML = !inbox.length
+    ? empty("收件箱为空。开启轮询或点「立即查看一次」后，评论会收拢到这里。")
+    : `<table><thead><tr><th style="width:150px">收录时间</th><th>评论内容</th><th style="width:130px">来自</th><th style="width:110px">操作</th></tr></thead><tbody>` +
+      inbox.map(m => `<tr>
+        <td class="mono muted">${fmt(m.seen_at)}</td>
+        <td><div class="task-title">${esc(m.comment_text || m.title || "(无正文)")}</div>
+            <div class="muted mono" style="margin-top:3px">${esc(m.comment_id || m.id)}</div>
+            ${m.feed_title ? `<div class="task-body">笔记：${esc(m.feed_title)}</div>` : ""}</td>
+        <td>${esc(m.nickname || "—")}</td>
+        <td><button class="btn sm" data-mact="draft" data-cid="${esc(m.comment_id || m.id)}" data-mid="${esc(m.id)}"
+            ${m.comment_id ? "" : "disabled"}>起草回复</button></td></tr>`).join("") + "</tbody></table>";
+
+  const replies = s.replies || [];
+  document.getElementById("repliesPanel").innerHTML = !replies.length
+    ? empty("暂无回复草稿。话术由人工预置，系统不会自动编写回复。")
+    : `<table><thead><tr><th>回复内容</th><th style="width:120px">状态</th><th style="width:150px">排期</th><th style="width:280px">操作</th></tr></thead><tbody>` +
+      replies.map(r => {
+        const cls = r.status === "done" ? "ok" : (r.status === "uncertain" ? "err" : (r.status === "pending" ? "info" : ""));
+        let ops = "";
+        if (r.status === "pending") ops =
+          `<label class="switch" style="font-size:12px"><input type="checkbox" data-mact="auth" data-id="${r.id}" ${r.authorized ? "checked" : ""}> 已授权</label>
+           <button class="btn sm" data-mact="dry" data-id="${r.id}">演练</button>
+           <button class="btn sm danger" data-mact="cancel" data-id="${r.id}">取消</button>`;
+        if (r.status === "uncertain") ops =
+          `<button class="btn sm" data-mact="resolve-done" data-id="${r.id}">确认已回复</button>
+           <button class="btn sm" data-mact="resolve-retry" data-id="${r.id}">确认未回复·重排</button>`;
+        return `<tr><td><div class="task-title">${esc(r.content)}</div>
+            <div class="muted mono" style="margin-top:3px">${esc(r.comment_id)}</div>
+            ${r.result_summary ? `<div class="muted mono" style="margin-top:3px">${esc(r.result_summary.slice(0,120))}</div>` : ""}</td>
+          <td><span class="badge ${cls}">${esc(r.status_text || r.status)}</span></td>
+          <td class="mono">${fmt(r.planned_at) || "—"}</td>
+          <td><div class="row" style="gap:6px">${ops || '<span class="muted">—</span>'}</div></td></tr>`;
+      }).join("") + "</tbody></table>";
+
+  const ledger = s.ledger || [];
+  document.getElementById("replyLedgerPanel").innerHTML = !ledger.length
+    ? empty("暂无账本记录")
+    : `<table><thead><tr><th style="width:165px">时间</th><th style="width:90px">事件</th><th style="width:120px">回复</th><th>详情</th></tr></thead><tbody>` +
+      ledger.map(e => `<tr><td class="mono">${fmt(e.ts)}</td>
+        <td><span class="badge ${e.event === "intent" || e.event === "result" ? "info" : ""}">${esc(e.event)}</span></td>
+        <td class="mono muted">${esc(e.reply_id || "")}</td>
+        <td class="mono">${esc(e.status || e.resolution || e.mode || "")}${e.error ? " · " + esc(e.error.slice(0,120)) : ""}</td></tr>`).join("") + "</tbody></table>";
+}
+
+/* ---------- MCP 服务管理 ---------- */
+function renderMCP(s) {
+  mcpSnapshot = s;
+  const probes = s.probes || [];
+  document.getElementById("mcpStats").innerHTML = [
+    ["已注册服务", Object.keys(s.servers || {}).length], ["健康", s.healthy || 0],
+    ["工具总数", s.tool_total || 0], ["配置文件", Object.keys(s.configs || {}).length]
+  ].map(([k, n]) => `<div class="stat"><div class="n">${n}</div><div class="k">${k}</div></div>`).join("");
+  document.getElementById("mcpServers").innerHTML = !probes.length
+    ? empty("尚未注册任何 MCP 服务")
+    : probes.map(p => `<div class="server">
+        <div class="row" style="gap:8px">
+          <span class="name">${esc(p.name)}</span>
+          <span class="badge ${p.ok ? "ok" : "err"}"><span class="dot"></span>${p.ok ? "已连接" : "不可达"}</span>
+          <span class="badge info">${p.tool_count} 工具</span>
+        </div>
+        <div class="meta mono">${esc(p.url)}</div>
+        <div class="meta">${p.ok
+          ? `协议 ${esc(p.protocol_version || "—")} · ${esc((p.server_info || {}).name || "")} ${esc((p.server_info || {}).version || "")} · ${p.latency_ms}ms`
+          : esc(p.error)}</div>
+        <div class="meta">探测于 ${fmt(p.checked_at)}</div>
+      </div>`).join("");
+  for (const p of probes) toolsCache[p.name] = p.tools || [];
+  const names = probes.map(p => p.name);
+  for (const id of ["toolServer", "callServer"]) {
+    const sel = document.getElementById(id);
+    const prev = sel.value;
+    sel.innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    if (names.includes(prev)) sel.value = prev;
+  }
+  renderToolList(); renderCallToolOptions(); renderConfigTargets(s);
+  getJSON("/api/mcp/snippets").then(d => {
+    document.getElementById("snippets").textContent =
+      "// WorkBuddy / 通用 mcp.json\n" + d.json + "\n\n// Claude Code\n" + d.claude_code;
+  }).catch(() => {});
+}
+function renderToolList() {
+  const name = document.getElementById("toolServer").value;
+  const q = document.getElementById("toolSearch").value.trim().toLowerCase();
+  const tools = (toolsCache[name] || []).filter(t =>
+    !q || (t.name || "").toLowerCase().includes(q) || (t.description || "").toLowerCase().includes(q));
+  document.getElementById("toolCount").textContent = tools.length + " 个工具";
+  document.getElementById("toolList").innerHTML = !tools.length
+    ? empty("没有匹配的工具")
+    : tools.map(t => {
+        const write = /publish|post_comment|reply|like|favorite|delete|authorize|cancel|resolve|attach|add_|create_|update_|reschedule|run_|stop_|set_|remove_|clear_/i.test(t.name);
+        return `<div class="tool-item" data-tool="${esc(t.name)}">
+          <div class="tool-head"><span class="tn">${esc(t.name)}</span>
+            ${write ? '<span class="badge busy">写入</span>' : '<span class="badge ok">只读</span>'}
+            <span class="td">${esc(t.description || "")}</span></div>
+          <div class="tool-body"><div class="kv" style="margin-bottom:8px">${esc(t.description || "无描述")}</div>
+            <pre class="code" style="max-height:220px">${esc(JSON.stringify(t.inputSchema || {}, null, 2))}</pre>
+            <div class="row" style="margin-top:10px">
+              <button class="btn sm" data-tact="use" data-name="${esc(t.name)}">填入调试</button>
+            </div></div></div>`;
+      }).join("");
+}
+function renderCallToolOptions() {
+  const name = document.getElementById("callServer").value;
+  const sel = document.getElementById("callTool");
+  const prev = sel.value;
+  const tools = toolsCache[name] || [];
+  sel.innerHTML = tools.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
+  if (tools.some(t => t.name === prev)) sel.value = prev;
+}
+function renderConfigTargets(s) {
+  document.getElementById("configTargets").innerHTML =
+    `<table><thead><tr><th>客户端配置</th><th>路径</th><th style="width:100px">状态</th><th style="width:90px">条目</th></tr></thead><tbody>` +
+    Object.entries(s.configs || {}).map(([k, v]) => `<tr>
+      <td class="task-title">${esc(k)}</td><td class="mono">${esc(v.path)}</td>
+      <td><span class="badge ${v.error ? "err" : "ok"}">${v.error ? esc(v.error) : "可读"}</span></td>
+      <td class="mono">${Object.keys(v.servers || {}).length}</td></tr>`).join("") + "</tbody></table>";
+  renderServerRows(s.servers || {});
+}
+function renderServerRows(servers) {
+  document.getElementById("serverRows").innerHTML =
+    Object.entries(servers).map(([n, e]) => `<div class="row server-row" style="margin-bottom:8px">
+      <input type="text" class="srv-name" value="${esc(n)}" placeholder="服务名" style="width:190px">
+      <input type="text" class="srv-url" value="${esc(e.url || "")}" placeholder="http://localhost:18061/mcp" style="flex:1;min-width:220px">
+      <select class="srv-type" style="width:110px">
+        <option value="http" ${e.type === "http" || !e.type ? "selected" : ""}>http</option>
+        <option value="sse" ${e.type === "sse" ? "selected" : ""}>sse</option>
+      </select>
+      <button class="btn sm danger" data-cact="del">删除</button></div>`).join("");
+}
+
+/* ---------- 刷新调度：只拉当前视图需要的数据 ---------- */
 async function refresh() {
   try {
-    const [s, logs, pub] = await Promise.all([getJSON("/api/status"), getJSON("/api/logs"), getJSON("/api/tasks")]);
-    renderStatus(s); renderRuns(logs.runs); renderFeeds(logs.feeds); renderPub(pub);
+    const jobs = [getJSON("/api/status")];
+    if (currentView === "browse") jobs.push(getJSON("/api/logs"));
+    if (currentView === "publish") jobs.push(getJSON("/api/tasks"));
+    if (currentView === "messages") jobs.push(getJSON("/api/messages"));
+    if (currentView === "mcp") jobs.push(getJSON("/api/mcp/overview"));
+    const out = await Promise.all(jobs);
+    const s = out[0];
+    renderStatus(s);
     document.getElementById("clock").textContent = s.server_time.replace("T", " ");
     document.getElementById("btnStop").disabled = !s.running;
+    if (currentView === "browse") { renderRuns(out[1].runs); renderFeeds(out[1].feeds); }
+    if (currentView === "publish") renderPub(out[1]);
+    if (currentView === "messages") renderMessages(out[1]);
+    if (currentView === "mcp") renderMCP(out[1]);
+  } catch (e) { console.error(e); }
+}
+async function refreshChips() {
+  try {
+    const [pub, msg, mcp] = await Promise.all([
+      getJSON("/api/tasks"), getJSON("/api/messages"), getJSON("/api/mcp/overview")]);
+    const draft = pub.tasks.filter(t => t.status === "draft").length;
+    const unread = (msg.state.unread || {}).mentions || 0;
+    document.getElementById("tabPubCount").textContent = pub.tasks.length;
+    document.getElementById("tabMsgCount").textContent = msg.inbox.length;
+    document.getElementById("tabMcpCount").textContent = mcp.healthy + "/" + Object.keys(mcp.servers).length;
+    document.getElementById("headChips").innerHTML = [
+      ["good", mcp.healthy === Object.keys(mcp.servers).length && mcp.healthy > 0,
+       `MCP <b>${mcp.healthy}/${Object.keys(mcp.servers).length}</b>`],
+      [pub.config.enabled && !pub.config.dry_run ? "bad" : "good",
+       pub.config.enabled && !pub.config.dry_run, `发帖 <b>${pub.config.enabled ? (pub.config.dry_run ? "演练" : "真实开启") : "关闭"}</b>`],
+      ["", false, `草稿 <b>${draft}</b>`],
+      [unread > 0 ? "good" : "", unread > 0, `未读评论 <b>${unread}</b>`]
+    ].map(([cls, dot, text]) => `<span class="chip ${cls}">${dot ? '<span class="dot"></span>' : ""}${text}</span>`).join("");
   } catch (e) { console.error(e); }
 }
 
+/* ---------- 事件绑定：原有 ---------- */
 document.getElementById("enabled").addEventListener("change", async e => {
   try { await postJSON("/api/config", {enabled: e.target.checked}); await refresh(); }
   catch (err) { showMsg("actionMsg", err.message, false); }
@@ -409,7 +774,6 @@ document.getElementById("btnStop").onclick = async () => {
     showMsg("actionMsg", r.stopped ? "已发送停止信号" : r.reason, r.stopped); await refresh(); }
   catch (err) { showMsg("actionMsg", err.message, false); }
 };
-
 document.getElementById("btnSavePubCfg").onclick = async () => {
   const patch = {enabled: document.getElementById("p_enabled").checked,
                  dry_run: document.getElementById("p_dry_run").checked};
@@ -436,39 +800,173 @@ document.getElementById("btnReschedule").onclick = async () => {
   catch (err) { showMsg("taskMsg", err.message, false); }
 };
 
+/* ---------- 事件绑定：消息与评论 ---------- */
+document.getElementById("btnSaveMsgCfg").onclick = async () => {
+  const patch = {};
+  for (const k of MSG_BOOLS) patch[k] = document.getElementById("m_" + k).checked;
+  for (const k of MSG_FIELDS) patch[k] = document.getElementById("m_" + k).value;
+  try { await postJSON("/api/messages/config", patch); showMsg("msgCfgMsg", "消息护栏已保存", true); await refresh(); }
+  catch (err) { showMsg("msgCfgMsg", err.message, false); }
+};
+async function poll(fetchDetails) {
+  try { const r = await postJSON("/api/messages/poll", fetchDetails === null ? {} : {fetch_details: fetchDetails});
+    const x = r.result || {};
+    showMsg("msgCfgMsg", `查看完成：未读评论 ${x.unread?.mentions ?? 0} 条，新收录 ${x.new_items ?? 0} 条`, true);
+    await refresh(); }
+  catch (err) { showMsg("msgCfgMsg", err.message, false); }
+}
+document.getElementById("btnPoll").onclick = () => poll(null);
+document.getElementById("btnPollCount").onclick = () => poll(false);
+document.getElementById("btnAddReply").onclick = async () => {
+  const body = {comment_id: document.getElementById("r_comment_id").value.trim(),
+                content: document.getElementById("r_content").value.trim()};
+  try { await postJSON("/api/messages/replies", body);
+    document.getElementById("r_content").value = "";
+    showMsg("replyMsg", "已添加回复草稿，默认未授权，不会发送", true); await refresh(); }
+  catch (err) { showMsg("replyMsg", err.message, false); }
+};
+
+/* ---------- 事件绑定：MCP 服务 ---------- */
+document.getElementById("btnMcpRefresh").onclick = async () => {
+  try { const d = await postJSON("/api/mcp/refresh"); renderMCP(d);
+    showMsg("mcpMsg", "已重新探测所有端点", true); }
+  catch (err) { showMsg("mcpMsg", err.message, false); }
+};
+document.getElementById("toolServer").onchange = () => { renderToolList(); renderCallToolOptions(); };
+document.getElementById("callServer").onchange = renderCallToolOptions;
+document.getElementById("toolSearch").oninput = renderToolList;
+document.getElementById("btnCallTool").onclick = async () => {
+  let args;
+  try { args = JSON.parse(document.getElementById("callArgs").value || "{}"); }
+  catch (e) { showMsg("callMsg", "参数不是合法 JSON：" + e.message, false); return; }
+  const body = {server: document.getElementById("callServer").value,
+                tool: document.getElementById("callTool").value,
+                arguments: args, allow_write: document.getElementById("callAllowWrite").checked};
+  try { const r = await postJSON("/api/mcp/call", body);
+    document.getElementById("callResult").textContent = JSON.stringify(r, null, 2);
+    showMsg("callMsg", `调用完成（${r.latency_ms}ms）`, true); }
+  catch (err) { showMsg("callMsg", err.message, false);
+    document.getElementById("callResult").textContent = err.message; }
+};
+document.getElementById("btnCopyJson").onclick = async () => {
+  try { const d = await getJSON("/api/mcp/snippets");
+    await navigator.clipboard.writeText(d.json); showMsg("configMsg", "JSON 配置已复制", true); }
+  catch (err) { showMsg("configMsg", err.message, false); }
+};
+document.getElementById("btnCopyCli").onclick = async () => {
+  try { const d = await getJSON("/api/mcp/snippets");
+    await navigator.clipboard.writeText(d.claude_code); showMsg("configMsg", "命令已复制", true); }
+  catch (err) { showMsg("configMsg", err.message, false); }
+};
+document.getElementById("btnAddServer").onclick = () => {
+  const div = document.createElement("div");
+  div.className = "row server-row"; div.style.marginBottom = "8px";
+  div.innerHTML = `<input type="text" class="srv-name" placeholder="服务名" style="width:190px">
+    <input type="text" class="srv-url" placeholder="http://localhost:18061/mcp" style="flex:1;min-width:220px">
+    <select class="srv-type" style="width:110px"><option value="http">http</option><option value="sse">sse</option></select>
+    <button class="btn sm danger" data-cact="del">删除</button>`;
+  document.getElementById("serverRows").appendChild(div);
+};
+document.getElementById("btnProbeNew").onclick = async () => {
+  const rows = [...document.querySelectorAll(".server-row")];
+  const last = rows[rows.length - 1];
+  if (!last) return;
+  const url = last.querySelector(".srv-url").value.trim();
+  if (!url) { showMsg("configMsg", "请先填写要探测的 URL", false); return; }
+  try { const r = await postJSON("/api/mcp/probe", {url, name: "probe"});
+    showMsg("configMsg", r.ok ? `探测成功：${r.tool_count} 个工具，${r.latency_ms}ms` : "探测失败：" + r.error, r.ok); }
+  catch (err) { showMsg("configMsg", err.message, false); }
+};
+document.getElementById("btnSaveServers").onclick = async () => {
+  const servers = {};
+  for (const row of document.querySelectorAll(".server-row")) {
+    const n = row.querySelector(".srv-name").value.trim();
+    const u = row.querySelector(".srv-url").value.trim();
+    if (!n || !u) continue;
+    servers[n] = {url: u, type: row.querySelector(".srv-type").value};
+  }
+  try { const r = await postJSON("/api/mcp/config", {servers});
+    showMsg("configMsg", `已写入 ${r.written.length} 个文件（含备份）`, true);
+    const d = await postJSON("/api/mcp/refresh"); renderMCP(d); refreshChips(); }
+  catch (err) { showMsg("configMsg", err.message, false); }
+};
+
+/* ---------- 事件委托 ---------- */
 document.addEventListener("change", async e => {
   const el = e.target;
   if (el.dataset && el.dataset.act === "auth") {
     try { await postJSON("/api/tasks/" + el.dataset.id + "/authorize", {authorized: el.checked}); await refresh(); }
     catch (err) { showMsg("taskMsg", err.message, false); }
   }
+  if (el.dataset && el.dataset.mact === "auth") {
+    try { await postJSON("/api/messages/replies/" + el.dataset.id + "/authorize", {authorized: el.checked}); await refresh(); }
+    catch (err) { showMsg("replyMsg", err.message, false); }
+  }
 });
 document.addEventListener("click", async e => {
   const el = e.target.closest("button[data-act]");
-  if (!el) return;
-  const id = el.dataset.id, act = el.dataset.act;
-  try {
-    if (act === "dry") await postJSON("/api/tasks/" + id + "/dry-run");
-    else if (act === "attach") {
-      const val = document.querySelector(`input[data-img="${id}"]`).value.trim();
-      const images = val.split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
-      await postJSON("/api/tasks/" + id + "/images", {images});
-      showMsg("taskMsg", "已补图转正，默认未授权，请审核后再授权", true);
-    }
-    else if (act === "cancel") await postJSON("/api/tasks/" + id + "/cancel");
-    else if (act === "resolve-done") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"done"});
-    else if (act === "resolve-retry") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"retry"});
-    else return;
-    await refresh();
-  } catch (err) { showMsg("taskMsg", err.message, false); }
+  if (el) {
+    const id = el.dataset.id, act = el.dataset.act;
+    try {
+      if (act === "dry") await postJSON("/api/tasks/" + id + "/dry-run");
+      else if (act === "attach") {
+        const val = document.querySelector(`input[data-img="${id}"]`).value.trim();
+        const images = val.split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
+        await postJSON("/api/tasks/" + id + "/images", {images});
+        showMsg("taskMsg", "已补图转正，默认未授权，请审核后再授权", true);
+      }
+      else if (act === "cancel") await postJSON("/api/tasks/" + id + "/cancel");
+      else if (act === "resolve-done") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"done"});
+      else if (act === "resolve-retry") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"retry"});
+      else return;
+      await refresh();
+    } catch (err) { showMsg("taskMsg", err.message, false); }
+    return;
+  }
+  const m = e.target.closest("[data-mact]");
+  if (m && m.dataset.mact) {
+    const act = m.dataset.mact, id = m.dataset.id;
+    try {
+      if (act === "draft") {
+        document.getElementById("r_comment_id").value = m.dataset.cid;
+        document.getElementById("r_content").focus();
+        return;
+      }
+      if (act === "dry") await postJSON("/api/messages/replies/" + id + "/dry-run");
+      else if (act === "cancel") await postJSON("/api/messages/replies/" + id + "/cancel");
+      else if (act === "resolve-done") await postJSON("/api/messages/replies/" + id + "/resolve", {resolution:"done"});
+      else if (act === "resolve-retry") await postJSON("/api/messages/replies/" + id + "/resolve", {resolution:"retry"});
+      else return;
+      await refresh();
+    } catch (err) { showMsg("replyMsg", err.message, false); }
+    return;
+  }
+  const c = e.target.closest("button[data-cact='del']");
+  if (c) { c.closest(".server-row").remove(); return; }
+  const t = e.target.closest(".tool-head");
+  if (t) { t.parentElement.classList.toggle("open"); return; }
+  const u = e.target.closest("button[data-tact='use']");
+  if (u) {
+    document.getElementById("callServer").value = document.getElementById("toolServer").value;
+    renderCallToolOptions();
+    document.getElementById("callTool").value = u.dataset.name;
+    const tool = (toolsCache[document.getElementById("callServer").value] || []).find(x => x.name === u.dataset.name);
+    const props = (tool && tool.inputSchema && tool.inputSchema.properties) || {};
+    const sample = {};
+    for (const [k, v] of Object.entries(props)) sample[k] = v.type === "boolean" ? false : (v.type === "number" || v.type === "integer" ? 0 : "");
+    document.getElementById("callArgs").value = JSON.stringify(sample, null, 2);
+    document.getElementById("callResult").textContent = "// 已填入参数，检查后再执行";
+    return;
+  }
 });
 
 document.querySelectorAll(".top-tabs .tab").forEach(btn => btn.addEventListener("click", () => {
   document.querySelectorAll(".top-tabs .tab").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
-  const view = btn.dataset.view;
-  document.getElementById("browseView").style.display = view === "browse" ? "" : "none";
-  document.getElementById("publishView").style.display = view === "publish" ? "" : "none";
+  currentView = btn.dataset.view;
+  for (const v of ["browse", "publish", "messages", "mcp"])
+    document.getElementById(v + "View").style.display = v === currentView ? "" : "none";
+  refresh();
 }));
 document.querySelectorAll(".tabs .tab").forEach(btn => btn.addEventListener("click", () => {
   document.querySelectorAll(".tabs .tab").forEach(b => b.classList.remove("active"));
@@ -479,7 +977,9 @@ document.querySelectorAll(".tabs .tab").forEach(btn => btn.addEventListener("cli
 }));
 
 refresh();
+refreshChips();
 setInterval(refresh, 10000);
+setInterval(refreshChips, 30000);
 </script>
 </body>
 </html>

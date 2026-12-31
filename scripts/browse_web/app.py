@@ -1,4 +1,4 @@
-"""FastAPI 应用：提供只读浏览定时与发帖任务计划的 Web 管理接口与页面。"""
+"""FastAPI 应用：浏览调度、发帖排期、消息评论与 MCP 服务管理的统一 Web 接口与页面。"""
 
 from contextlib import asynccontextmanager
 from typing import Any
@@ -7,7 +7,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from mcp_registry import MCPRegistry
 from mcp_server import CombinedASGI, create_mcp_server
+from message_center import MessageCenter
 from scheduler import INDEX_FILE, Scheduler, tail_jsonl
 from task_scheduler import PublishPlanner
 
@@ -24,9 +26,18 @@ class ResolveRequest(BaseModel):
     resolution: str
 
 
+class CallToolRequest(BaseModel):
+    server: str
+    tool: str
+    arguments: dict[str, Any] = {}
+    allow_write: bool = False
+
+
 scheduler = Scheduler()
 planner = PublishPlanner(browse_scheduler=scheduler)
-mcp_server = create_mcp_server(planner, scheduler)
+messages = MessageCenter(browse_scheduler=scheduler)
+registry = MCPRegistry()
+mcp_server = create_mcp_server(planner, scheduler, messages)
 mcp_app = mcp_server.streamable_http_app()
 
 
@@ -35,14 +46,16 @@ async def lifespan(_app: FastAPI):
     async with mcp_server.session_manager.run():
         scheduler.start()
         planner.start()
+        messages.start()
         try:
             yield
         finally:
+            messages.stop()
             planner.stop()
             scheduler.stop()
 
 
-app = FastAPI(title="浏览与发帖任务管理", lifespan=lifespan)
+app = FastAPI(title="小红书任务与 MCP 管理台", lifespan=lifespan)
 asgi = CombinedASGI(app, mcp_app)
 
 
@@ -174,3 +187,123 @@ def resolve_task(task_id: str, req: ResolveRequest):
                 "tasks": planner.snapshot()}
     except (KeyError, ValueError) as e:
         raise HTTPException(status_code=404 if isinstance(e, KeyError) else 400, detail=str(e))
+
+
+# ---------- 消息与评论 ----------
+
+@app.get("/api/messages")
+def message_snapshot():
+    return messages.snapshot()
+
+
+@app.post("/api/messages/config")
+def update_message_config(patch: dict[str, Any]):
+    try:
+        return {"config": messages.update_config(patch), "snapshot": messages.snapshot()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/messages/poll")
+def poll_messages(data: dict[str, Any] | None = None):
+    try:
+        override = (data or {}).get("fetch_details")
+        return {"result": messages.poll_once(fetch_override=override),
+                "snapshot": messages.snapshot()}
+    except (RuntimeError, ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/messages/replies")
+def add_message_reply(data: dict[str, Any]):
+    try:
+        return {"reply": messages.add_reply(data.get("comment_id", ""),
+                                            data.get("content", ""),
+                                            data.get("message_id", "")),
+                "snapshot": messages.snapshot()}
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/messages/replies/{reply_id}/authorize")
+def authorize_message_reply(reply_id: str, req: AuthorizeRequest):
+    try:
+        return {"reply": messages.authorize_reply(reply_id, req.authorized),
+                "snapshot": messages.snapshot()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/messages/replies/{reply_id}/cancel")
+def cancel_message_reply(reply_id: str):
+    try:
+        return {"reply": messages.cancel_reply(reply_id), "snapshot": messages.snapshot()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/messages/replies/{reply_id}/resolve")
+def resolve_message_reply(reply_id: str, req: ResolveRequest):
+    try:
+        return {"reply": messages.resolve_uncertain_reply(reply_id, req.resolution),
+                "snapshot": messages.snapshot()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/messages/replies/{reply_id}/dry-run")
+def dry_run_message_reply(reply_id: str):
+    try:
+        return messages.dry_run_reply(reply_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ---------- MCP 服务管理 ----------
+
+@app.get("/api/mcp/overview")
+def mcp_overview():
+    return registry.overview()
+
+
+@app.post("/api/mcp/refresh")
+def mcp_refresh():
+    return registry.overview(force=True)
+
+
+@app.get("/api/mcp/tools")
+def mcp_tools(server: str):
+    try:
+        return registry.tools_of(server)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/mcp/probe")
+def mcp_probe(data: dict[str, Any]):
+    url, name = str(data.get("url", "")).strip(), str(data.get("name", "probe"))
+    if not url.startswith("http://") and not url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="url 须为 http/https")
+    return registry.probe(name, {"url": url}, with_tools=True)
+
+
+@app.post("/api/mcp/call")
+def mcp_call(req: CallToolRequest):
+    try:
+        return registry.call_tool(req.server, req.tool, req.arguments, req.allow_write)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/mcp/snippets")
+def mcp_snippets():
+    return registry.snippets()
+
+
+@app.post("/api/mcp/config")
+def mcp_write_config(data: dict[str, Any]):
+    try:
+        targets = data.get("targets") or ["codebuddy", "workbuddy"]
+        return registry.write_configs(data.get("servers") or {}, tuple(targets))
+    except (ValueError, OSError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))

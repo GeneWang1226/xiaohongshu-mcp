@@ -32,5 +32,8 @@ services:
     volumes:
       - ./data:/app/docker/data
       - ./images:/app/images:ro
+      # 让管理台查看/维护 WorkBuddy 的 MCP 连接配置（写入前会备份到 docker/data）
+      - ${HOME:-/home/jacob}/.codebuddy/mcp.json:/app/config/codebuddy/mcp.json
+      - ${HOME:-/home/jacob}/.workbuddy/mcp.json:/app/config/workbuddy/mcp.json
     ports:
       - "18061:18061"

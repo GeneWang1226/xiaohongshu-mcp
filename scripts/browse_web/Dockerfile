@@ -10,7 +10,7 @@ WORKDIR /app/scripts/browse_web
 COPY scripts/browse_web/pyproject.toml scripts/browse_web/uv.lock ./
 RUN uv sync --frozen --no-dev
 
-COPY scripts/browse_web/app.py scripts/browse_web/run.py scripts/browse_web/scheduler.py scripts/browse_web/task_scheduler.py scripts/browse_web/mcp_server.py scripts/browse_web/index.html ./
+COPY scripts/browse_web/app.py scripts/browse_web/run.py scripts/browse_web/scheduler.py scripts/browse_web/task_scheduler.py scripts/browse_web/mcp_server.py scripts/browse_web/message_center.py scripts/browse_web/mcp_registry.py scripts/browse_web/index.html ./
 COPY scripts/browse_feeds.py /app/scripts/browse_feeds.py
 
 EXPOSE 18061
