@@ -1,5 +1,7 @@
 """FastAPI 应用：浏览调度、发帖排期、消息评论与 MCP 服务管理的统一 Web 接口与页面。"""
 
+import json
+import urllib.request
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -9,7 +11,7 @@ from pydantic import BaseModel
 
 from mcp_registry import MCPRegistry
 from mcp_server import CombinedASGI, create_mcp_server
-from message_center import MessageCenter
+from message_center import MessageCenter, intent_agent_url
 from scheduler import INDEX_FILE, Scheduler, tail_jsonl
 from task_scheduler import PublishPlanner
 
@@ -257,6 +259,66 @@ def dry_run_message_reply(reply_id: str):
         return messages.dry_run_reply(reply_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ---------- 独立意图 Agent 管理（密钥由 Web 接管，转发给 18062） ----------
+
+def _agent_request(method, path, body=None, timeout=10):
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(intent_agent_url() + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+@app.get("/api/intent/overview")
+def intent_overview():
+    try:
+        health = _agent_request("GET", "/health")
+        config = _agent_request("GET", "/config")
+    except Exception as e:
+        health, config = {"available": False, "error": str(e)[:200]}, {}
+    snap = messages.snapshot()
+    return {"health": health, "config": config,
+            "policy": snap["policy"], "policy_text": snap["policy_text"],
+            "priority_text": snap["priority_text"],
+            "category_counts": snap["category_counts"],
+            "candidates": snap["candidates"]}
+
+
+@app.post("/api/intent/config")
+def intent_config(patch: dict[str, Any]):
+    try:
+        out = _agent_request("POST", "/config", patch, timeout=15)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"意图 Agent 不可达: {str(e)[:200]}")
+    if not out.get("ok"):
+        raise HTTPException(status_code=400, detail=out.get("error", "配置保存失败"))
+    return out
+
+
+@app.post("/api/intent/reclassify")
+def intent_reclassify():
+    return {"result": messages.classify_inbox(force=True),
+            "snapshot": messages.snapshot()}
+
+
+@app.post("/api/intent/mark")
+def intent_mark(data: dict[str, Any]):
+    try:
+        return {"result": messages.mark_category(str(data.get("message_id", "")),
+                                                 str(data.get("priority", ""))),
+                "snapshot": messages.snapshot()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/intent/calibrate")
+def intent_calibrate():
+    try:
+        return _agent_request("GET", "/calibrate", timeout=180)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e)[:200])
 
 
 # ---------- MCP 服务管理 ----------

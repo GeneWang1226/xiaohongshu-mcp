@@ -256,6 +256,39 @@
     <div id="msgNotice" class="notice safe"></div>
 
     <div class="card">
+      <h2>意图 Agent <span class="h2-note">独立 18062 · 4 层向量路由 · 仅意图识别，不生成话术</span></h2>
+      <div id="intentNotice" class="notice safe"></div>
+      <div id="intentStats" class="stat-grid"></div>
+      <div id="intentLayers" class="hint" style="margin-top:10px"></div>
+      <div class="divider"></div>
+      <div class="grid3">
+        <div><label>回复策略</label><select id="intent_policy">
+          <option value="business_first">业务优先 + 少量互动</option>
+          <option value="business_only">只排业务咨询</option>
+          <option value="manual">只做分类，不改执行</option></select></div>
+        <div><label>高质量互动每日候选配额</label><input type="number" id="intent_cap" min="0" max="20"></div>
+        <div><label>API 密钥（留空表示不修改）</label><input type="password" id="intent_key" autocomplete="off" placeholder="由 Web 保存到 docker/data/intent_agent.json"></div>
+      </div>
+      <div class="grid3" style="margin-top:12px">
+        <div><label>Embedding 接口</label><input type="text" id="intent_emb_url"></div>
+        <div><label>Embedding 模型</label><input type="text" id="intent_emb_model"></div>
+        <div><label>阈值缩放（换 BGE 后标定用）</label><input type="number" id="intent_scale" step="0.05" min="0.1" max="3"></div>
+      </div>
+      <div class="grid3" style="margin-top:12px">
+        <div><label>Rerank 接口</label><input type="text" id="intent_rerank_url"></div>
+        <div><label>Rerank 模型</label><input type="text" id="intent_rerank_model"></div>
+        <div><label class="switch" style="margin-top:22px"><input type="checkbox" id="intent_rerank_enabled"> 临界时启用 rerank 仲裁</label></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="btnSaveIntentCfg" class="btn primary">保存意图配置</button>
+        <button id="btnIntentReclassify" class="btn">重新分级收件箱</button>
+        <button id="btnIntentCalibrate" class="btn">跑校准样本</button>
+      </div>
+      <div id="intentMsg" class="msg"></div>
+      <pre id="intentCalResult" class="code" style="display:none;margin-top:10px"></pre>
+    </div>
+
+    <div class="card">
       <h2>消息轮询 <span class="h2-note">先看未读数，有评论才拉详情</span></h2>
       <div id="msgStats" class="stat-grid"></div>
       <div class="divider"></div>
@@ -285,7 +318,12 @@
     </div>
 
     <div class="card">
-      <h2>收件箱 <span class="h2-note">来自「评论和@」的通知，按 ID 去重</span></h2>
+      <h2>回复候选 <span class="h2-note">业务咨询优先，互动受独立小配额；只列候选，不生成话术</span></h2>
+      <div id="candidatesPanel"></div>
+    </div>
+
+    <div class="card">
+      <h2>收件箱 <span class="h2-note">来自「评论和@」的通知，按 ID 去重，分级由向量路由给出</span></h2>
       <div id="inboxPanel"></div>
     </div>
 
@@ -560,6 +598,25 @@ function renderPub(s) {
 }
 
 /* ---------- 消息与评论 ---------- */
+const PRIORITY_CLASS = {high:"info", optional:"ok", review:"err", none:"", unknown:""};
+function priorityBadge(m, texts) {
+  const p = m.reply_priority || "unknown";
+  const label = (texts || {})[p] || "未分类";
+  const conf = m.intent_confidence ? ` ${Number(m.intent_confidence).toFixed(2)}` : "";
+  return `<span class="badge ${PRIORITY_CLASS[p] ?? ""}">${esc(label)}${conf}</span>`;
+}
+function renderCandidates(list, texts) {
+  document.getElementById("candidatesPanel").innerHTML = !list || !list.length
+    ? empty("暂无候选。业务咨询会优先进入，高质量互动按每日配额挑选；噪声与风险不会自动进入。")
+    : `<table><thead><tr><th style="width:150px">分级</th><th>评论内容</th><th style="width:180px">入选原因</th><th style="width:100px">操作</th></tr></thead><tbody>` +
+      list.map(c => `<tr>
+        <td>${priorityBadge(c, texts)}${c.intent_detail ? `<div class="muted mono" style="margin-top:3px">${esc(c.intent_detail)}</div>` : ""}</td>
+        <td><div class="task-title">${esc(c.comment_text || "(无正文)")}</div>
+            <div class="muted mono" style="margin-top:3px">${esc(c.comment_id)} · ${esc(c.nickname || "—")}</div></td>
+        <td><div class="task-body">${esc(c.candidate_reason)}</div>
+            <div class="muted mono" style="margin-top:3px">${esc(c.classify_reason || "")}</div></td>
+        <td><button class="btn sm" data-mact="draft" data-cid="${esc(c.comment_id)}">起草回复</button></td></tr>`).join("") + "</tbody></table>";
+}
 function renderMessages(s) {
   msgSnapshot = s;
   const c = s.config, st = s.state || {}, unread = st.unread || {};
@@ -582,17 +639,28 @@ function renderMessages(s) {
     `上次查看：${st.last_poll_at ? st.last_poll_at.replace("T", " ") : "从未"} · 下次轮询：${st.next_poll_at ? st.next_poll_at.replace("T", " ") : "未安排"}`;
 
   const inbox = s.inbox || [];
+  const ptext = s.priority_text || {};
   document.getElementById("inboxPanel").innerHTML = !inbox.length
     ? empty("收件箱为空。开启轮询或点「立即查看一次」后，评论会收拢到这里。")
-    : `<table><thead><tr><th style="width:150px">收录时间</th><th>评论内容</th><th style="width:130px">来自</th><th style="width:110px">操作</th></tr></thead><tbody>` +
+    : `<table><thead><tr><th style="width:140px">收录时间</th><th>评论内容</th><th style="width:150px">意图分级</th><th style="width:110px">来自</th><th style="width:190px">操作</th></tr></thead><tbody>` +
       inbox.map(m => `<tr>
         <td class="mono muted">${fmt(m.seen_at)}</td>
         <td><div class="task-title">${esc(m.comment_text || m.title || "(无正文)")}</div>
             <div class="muted mono" style="margin-top:3px">${esc(m.comment_id || m.id)}</div>
+            ${m.classify_reason ? `<div class="task-body">${esc(m.classify_reason)}</div>` : ""}
             ${m.feed_title ? `<div class="task-body">笔记：${esc(m.feed_title)}</div>` : ""}</td>
+        <td>${priorityBadge(m, ptext)}
+            <div class="muted mono" style="margin-top:3px">${esc(m.intent_detail || "")}${m.intent_margin ? " · " + Number(m.intent_margin).toFixed(2) : ""}</div></td>
         <td>${esc(m.nickname || "—")}</td>
-        <td><button class="btn sm" data-mact="draft" data-cid="${esc(m.comment_id || m.id)}" data-mid="${esc(m.id)}"
-            ${m.comment_id ? "" : "disabled"}>起草回复</button></td></tr>`).join("") + "</tbody></table>";
+        <td><div class="row" style="gap:6px">
+          <button class="btn sm" data-mact="draft" data-cid="${esc(m.comment_id || m.id)}" data-mid="${esc(m.id)}"
+            ${m.comment_id ? "" : "disabled"}>起草回复</button>
+          <select data-mact="mark" data-id="${esc(m.id)}" style="width:100px" title="人工改标可纠正漏判">
+            <option value="">改标…</option>
+            ${Object.entries(ptext).filter(([k]) => k !== "unknown").map(([k, v]) =>
+              `<option value="${k}" ${m.reply_priority === k ? "selected" : ""}>${esc(v)}</option>`).join("")}
+          </select></div></td></tr>`).join("") + "</tbody></table>";
+  renderCandidates(s.candidates, ptext);
 
   const replies = s.replies || [];
   document.getElementById("repliesPanel").innerHTML = !replies.length
@@ -624,6 +692,39 @@ function renderMessages(s) {
         <td><span class="badge ${e.event === "intent" || e.event === "result" ? "info" : ""}">${esc(e.event)}</span></td>
         <td class="mono muted">${esc(e.reply_id || "")}</td>
         <td class="mono">${esc(e.status || e.resolution || e.mode || "")}${e.error ? " · " + esc(e.error.slice(0,120)) : ""}</td></tr>`).join("") + "</tbody></table>";
+}
+
+/* ---------- 意图 Agent ---------- */
+function setVal(id, value) {
+  const el = document.getElementById(id);
+  if (el && document.activeElement !== el && String(el.value) !== String(value)) el.value = value;
+}
+function renderIntent(i, s) {
+  const h = i.health || {}, c = i.config || {}, counts = i.category_counts || {};
+  const notice = document.getElementById("intentNotice");
+  notice.className = "notice " + (h.available ? "safe" : "");
+  notice.textContent = h.available
+    ? `向量后端已就绪：${h.backend || ""}；${(h.layers || []).length} 层路由 + ${(h.rerank || {}).configured ? "临界 rerank 仲裁" : "无 rerank"}；只做意图识别，不生成话术、不授权、不触达平台。`
+    : "意图 Agent 不可用或未配置密钥：收件箱会标为「未判定」，分级护栏会阻止自动回复。请在下方填入 API 密钥并保存。";
+  document.getElementById("intentStats").innerHTML = [
+    ["业务咨询", counts.high || 0], ["高质量互动", counts.optional || 0],
+    ["风险复核", counts.review || 0], ["噪声", counts.none || 0],
+    ["未判定", counts.unknown || 0], ["当前候选", (i.candidates || []).length]
+  ].map(([k, n]) => `<div class="stat"><div class="n">${n}</div><div class="k">${k}</div></div>`).join("");
+  document.getElementById("intentLayers").textContent =
+    (h.layers || []).map(l => `${l.name}（${Object.values(l.labels || {}).reduce((a, b) => a + b, 0)} 样例，阈值 ${l.threshold}）`).join(" → ") +
+    ` · 共 ${h.sample_count || 0} 条样例 · 预热 ${(h.warmup || {}).built || 0} 层` +
+    (c.api_key_set ? ` · 密钥已保存 ${esc(c.api_key_hint || "")}` : " · 密钥未设置");
+  setVal("intent_policy", i.policy || "business_first");
+  setVal("intent_cap", (s.config || {}).interaction_candidate_cap ?? 1);
+  setVal("intent_emb_url", c.embedding_base_url || "");
+  setVal("intent_emb_model", c.embedding_model || "");
+  setVal("intent_scale", c.threshold_scale ?? 1);
+  setVal("intent_rerank_url", c.rerank_url || "");
+  setVal("intent_rerank_model", c.rerank_model || "");
+  document.getElementById("intent_rerank_enabled").checked = !!c.rerank_enabled;
+  document.getElementById("intent_key").placeholder = c.api_key_set
+    ? `已保存 ${c.api_key_hint || ""}，留空表示不修改` : "由 Web 保存到 docker/data/intent_agent.json";
 }
 
 /* ---------- MCP 服务管理 ---------- */
@@ -719,7 +820,7 @@ async function refresh() {
     const jobs = [getJSON("/api/status")];
     if (currentView === "browse") jobs.push(getJSON("/api/logs"));
     if (currentView === "publish") jobs.push(getJSON("/api/tasks"));
-    if (currentView === "messages") jobs.push(getJSON("/api/messages"));
+    if (currentView === "messages") jobs.push(getJSON("/api/messages"), getJSON("/api/intent/overview"));
     if (currentView === "mcp") jobs.push(getJSON("/api/mcp/overview"));
     const out = await Promise.all(jobs);
     const s = out[0];
@@ -728,7 +829,7 @@ async function refresh() {
     document.getElementById("btnStop").disabled = !s.running;
     if (currentView === "browse") { renderRuns(out[1].runs); renderFeeds(out[1].feeds); }
     if (currentView === "publish") renderPub(out[1]);
-    if (currentView === "messages") renderMessages(out[1]);
+    if (currentView === "messages") { renderMessages(out[1]); renderIntent(out[2], out[1]); }
     if (currentView === "mcp") renderMCP(out[1]);
   } catch (e) { console.error(e); }
 }
@@ -816,6 +917,44 @@ async function poll(fetchDetails) {
     await refresh(); }
   catch (err) { showMsg("msgCfgMsg", err.message, false); }
 }
+document.getElementById("btnSaveIntentCfg").onclick = async () => {
+  const patch = {
+    embedding_base_url: document.getElementById("intent_emb_url").value.trim(),
+    embedding_model: document.getElementById("intent_emb_model").value.trim(),
+    rerank_url: document.getElementById("intent_rerank_url").value.trim(),
+    rerank_model: document.getElementById("intent_rerank_model").value.trim(),
+    rerank_enabled: document.getElementById("intent_rerank_enabled").checked,
+    threshold_scale: Number(document.getElementById("intent_scale").value || 1)
+  };
+  const key = document.getElementById("intent_key").value.trim();
+  if (key) patch.embedding_api_key = key;
+  try {
+    await postJSON("/api/messages/config", {
+      reply_policy: document.getElementById("intent_policy").value,
+      interaction_candidate_cap: Number(document.getElementById("intent_cap").value || 1)});
+    await postJSON("/api/intent/config", patch);
+    document.getElementById("intent_key").value = "";
+    showMsg("intentMsg", "意图配置已保存，Agent 已热重载", true);
+    await refresh();
+  } catch (err) { showMsg("intentMsg", err.message, false); }
+};
+document.getElementById("btnIntentReclassify").onclick = async () => {
+  try { const r = await postJSON("/api/intent/reclassify");
+    showMsg("intentMsg", `已按向量路由重算 ${r.result.classified} 条，忽略记录 ${r.result.ignored_logged} 条`, true);
+    await refresh(); }
+  catch (err) { showMsg("intentMsg", err.message, false); }
+};
+document.getElementById("btnIntentCalibrate").onclick = async () => {
+  const box = document.getElementById("intentCalResult");
+  box.style.display = "block"; box.textContent = "校准中…";
+  try { const r = await postJSON("/api/intent/calibrate", {});
+    const bad = r.rows.filter(x => x.expected !== x.got);
+    box.textContent = `后端：${r.backend}\n准确率：${r.hit}/${r.total}（${(r.accuracy * 100).toFixed(0)}%）\n` +
+      (bad.length ? "偏差：\n" + bad.map(x => `  ${x.text} → 期望 ${x.expected}，实得 ${x.got}`).join("\n")
+                  : "全部命中，无需调整样例或阈值");
+    showMsg("intentMsg", `校准完成：${r.hit}/${r.total}`, bad.length === 0); }
+  catch (err) { box.textContent = err.message; showMsg("intentMsg", err.message, false); }
+};
 document.getElementById("btnPoll").onclick = () => poll(null);
 document.getElementById("btnPollCount").onclick = () => poll(false);
 document.getElementById("btnAddReply").onclick = async () => {
@@ -901,6 +1040,10 @@ document.addEventListener("change", async e => {
   }
   if (el.dataset && el.dataset.mact === "auth") {
     try { await postJSON("/api/messages/replies/" + el.dataset.id + "/authorize", {authorized: el.checked}); await refresh(); }
+    catch (err) { showMsg("replyMsg", err.message, false); }
+  }
+  if (el.dataset && el.dataset.mact === "mark" && el.value) {
+    try { await postJSON("/api/intent/mark", {message_id: el.dataset.id, priority: el.value}); await refresh(); }
     catch (err) { showMsg("replyMsg", err.message, false); }
   }
 });

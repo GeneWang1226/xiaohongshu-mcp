@@ -297,6 +297,48 @@ def create_mcp_server(planner, scheduler, messages=None):
         events = read_jsonl_all(messages.paths["ledger"])
         return _dump(list(reversed(events[-max(1, min(limit, 500)):])))
 
+    # ---------- 意图分级与候选（Agent 本身不注册为 MCP，这里只是管理台入口） ----------
+
+    @mcp.tool()
+    def get_intent_overview() -> str:
+        """查看独立意图 Agent 的向量后端、4 层路由、分级统计与回复策略。"""
+        if messages is None:
+            return _dump({"error": "消息中心未启用"})
+        from message_center import agent_health
+        snap = messages.snapshot()
+        return _dump({"intent_agent": agent_health(), "policy": snap["policy"],
+                      "policy_text": snap["policy_text"],
+                      "category_counts": snap["category_counts"],
+                      "candidate_count": len(snap["candidates"])})
+
+    @mcp.tool()
+    def list_reply_candidates(limit: int = 20) -> str:
+        """列出值得回复的候选：业务咨询优先，高质量互动受独立小配额；只列候选不生成话术。"""
+        if messages is None:
+            return _dump({"error": "消息中心未启用"})
+        return _dump(messages.reply_candidates(limit=max(1, min(limit, 100))))
+
+    @mcp.tool()
+    def mark_message_category(message_id: str, priority: str) -> str:
+        """人工纠正向量分级漏判：priority 为 high / optional / review / none。
+
+        只有显式改标后，被判为噪声、风险或未判定的条目才可能进入回复流程。
+        """
+        if messages is None:
+            return _dump({"error": "消息中心未启用"})
+        try:
+            return _dump({"result": messages.mark_category(message_id, priority),
+                          "candidates": messages.reply_candidates()})
+        except ValueError as e:
+            return _dump({"error": str(e)})
+
+    @mcp.tool()
+    def reclassify_messages() -> str:
+        """用独立意图 Agent 重新对收件箱做向量分级（人工改标不会被覆盖）。"""
+        if messages is None:
+            return _dump({"error": "消息中心未启用"})
+        return _dump(messages.classify_inbox(force=True))
+
     @mcp.tool()
     def run_browse_now(no_jitter: bool = False) -> str:
         """手动触发一次只读浏览首页信息流（不做点赞、评论或发帖）。"""

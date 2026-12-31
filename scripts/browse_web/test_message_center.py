@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from message_center import MessageCenter, read_jsonl_all
 
@@ -50,6 +51,17 @@ class MessageCenterTest(unittest.TestCase):
             "lock": d / "message.lock",
         }
         self.caller = FakeCaller()
+        # 单测不依赖外部意图 Agent：默认模拟「后端不可用 → abstain」
+        self.agent_patch = patch(
+            "message_center.agent_classify_batch",
+            side_effect=lambda texts: [{"priority": "unknown",
+                                        "error": "no_embedding_backend"} for _ in texts])
+        self.health_patch = patch("message_center.agent_health",
+                                  return_value={"available": False})
+        self.agent_patch.start()
+        self.health_patch.start()
+        self.addCleanup(self.agent_patch.stop)
+        self.addCleanup(self.health_patch.stop)
         self.mc = MessageCenter(paths=self.paths, caller=self.caller)
 
     def tearDown(self):
@@ -96,8 +108,10 @@ class MessageCenterTest(unittest.TestCase):
         self.mc.update_config({"dry_run": False})
         self.mc._execute_due_locked()
         self.assertFalse(any(t == "reply_notification" for t, _ in self.caller.calls))
-        # 两道开关都打开后，先到 planned_at 再发
+        # 两道开关都打开后，先由意图 Agent 分级（此处模拟人工改标为业务咨询），
+        # 再等到 planned_at 才发
         self.mc.update_config({"enabled": True})
+        self.mc.mark_category("n1", "high")
         self.mc.replies[0]["planned_at"] = "2020-01-01T00:00:00"
         self.mc._execute_due_locked()
         self.assertTrue(any(t == "reply_notification" for t, _ in self.caller.calls))
@@ -172,6 +186,49 @@ class MessageCenterTest(unittest.TestCase):
         self.mc.update_config({"min_reply_gap_hours": 0, "max_replies_per_day": 1})
         self.mc._execute_due_locked()
         self.assertEqual(sum(1 for t, _ in self.caller.calls if t == "reply_notification"), 1)
+
+    def test_blocked_priority_never_sends_until_manual_override(self):
+        """Agent 不可用/判为噪声或风险时，即便授权也不自动发出。"""
+        self.mc.poll_once()
+        self.assertTrue(all(x["reply_priority"] == "unknown" for x in self.mc.inbox))
+        r = self.mc.add_reply("c1", "谢谢")
+        self.assertEqual(r["reply_priority"], "unknown")
+        self.mc.update_config({"enabled": True, "dry_run": False})
+        self.mc.authorize_reply(r["id"])
+        self.mc.replies[0]["planned_at"] = "2020-01-01T00:00:00"
+        self.mc._execute_due_locked()
+        self.assertFalse(any(t == "reply_notification" for t, _ in self.caller.calls))
+        self.assertTrue(any(e["event"] == "skipped_by_policy" for e in self.events()))
+        # 人工改标后解除护栏，仍须逐条授权
+        self.mc.mark_category("n1", "high")
+        self.mc._execute_due_locked()
+        self.assertTrue(any(t == "reply_notification" for t, _ in self.caller.calls))
+
+    def test_candidates_are_business_first_with_interaction_cap(self):
+        self.mc.poll_once()
+        for mid, priority in [("n1", "high"), ("n2", "optional")]:
+            self.mc.mark_category(mid, priority)
+        self.mc.update_config({"interaction_candidate_cap": 1})
+        cands = self.mc.reply_candidates()
+        self.assertEqual([c["reply_priority"] for c in cands], ["high", "optional"])
+        self.assertEqual(cands[0]["candidate_reason"], "业务咨询·优先回复")
+        self.mc.update_config({"reply_policy": "business_only"})
+        self.assertEqual([c["reply_priority"] for c in self.mc.reply_candidates()], ["high"])
+        self.mc.update_config({"reply_policy": "manual"})
+        self.assertEqual(self.mc.reply_candidates(), [])
+
+    def test_ignored_written_once_to_ledger(self):
+        self.mc.poll_once()
+        self.mc.mark_category("n1", "none")
+        self.mc.mark_category("n2", "review")
+        first = self.mc.classify_inbox(force=True)
+        second = self.mc.classify_inbox(force=True)
+        ignored = [e for e in self.events() if e["event"] == "ignored"]
+        self.assertEqual(len(ignored), 2)
+        # 人工改标过的条目不会被向量重算覆盖，也不重复写忽略事件
+        self.assertEqual(first["classified"], 0)
+        self.assertEqual(second["ignored_logged"], 0)
+        self.assertEqual([x["reply_priority"] for x in self.mc.inbox], ["none", "review"])
 
     def test_config_validation(self):
         with self.assertRaises(ValueError):

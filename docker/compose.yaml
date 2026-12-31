@@ -18,6 +18,22 @@ services:
     ports:
       - "18060:18060"
 
+  intent-agent:
+    build:
+      context: ..
+      dockerfile: scripts/intent_agent/Dockerfile
+    container_name: intent-agent
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=18062
+      # 密钥不进 compose：由 18061 管理台写入共享 data/intent_agent.json
+      - INTENT_AGENT_CONFIG=/app/docker/data/intent_agent.json
+    volumes:
+      - ./data:/app/docker/data
+    ports:
+      - "18062:18062"
+
   browse-web:
     build:
       context: ..
@@ -26,9 +42,11 @@ services:
     restart: unless-stopped
     depends_on:
       - xiaohongshu-mcp
+      - intent-agent
     environment:
       - TZ=Asia/Shanghai
       - XHS_BASE_URL=http://xiaohongshu-mcp:18060
+      - INTENT_AGENT_URL=http://intent-agent:18062
     volumes:
       - ./data:/app/docker/data
       - ./images:/app/images:ro

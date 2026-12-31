@@ -1,12 +1,16 @@
-"""消息与评论管理：低频只读轮询、逐条授权回复，以真实请求账本防重复回复。
+"""消息与评论管理：低频只读轮询、意图分级、逐条授权回复，以真实请求账本防重复回复。
 
 设计约束（与发帖调度一致）：
 - 轮询与自动回复默认全部关闭（poll_enabled=False / enabled=False / dry_run=True），
   服务启动或重启后不会自行向小红书发出任何请求，必须显式打开开关。
 - 轮询优先用 get_unread_count（只读、不清未读）；只有开启 fetch_notifications
   且「评论和@」有未读时才调 list_notifications（会清未读），模拟低频查看消息。
+- 不追求全部回复：分级由独立的多层 Embedding 意图 Agent（18062，纯向量、无关键词）
+  给出，只有「业务优先 + 少量互动」候选池里的条目才进入起草流程，忽略也会写入账本。
+  Agent 仅做意图识别，本模块只消费结果，不生成话术、不自动授权。
 - 回复是写入动作：话术由人工预置，默认未授权；只有 enabled=True 且 dry_run=False
-  且逐条授权、满足每日上限与最小间隔后才会真实提交。
+  且逐条授权、满足每日上限与最小间隔后才会真实提交；噪声与风险条目另有分类护栏，
+  需人工改标后才可能发出。
 - 任何真实回复请求先写 intent 到 append-only + fsync 账本，收到结果写 result；
   崩溃留下无 result 的 intent，或请求结果未知时标 uncertain，绝不自动重发，
   需人工 resolve_uncertain_reply 确认。
@@ -41,6 +45,22 @@ DEFAULT_MESSAGE_CONFIG = {
     "notification_limit": 20,
     "max_replies_per_day": 3,
     "min_reply_gap_hours": 2,
+    "reply_policy": "business_first",
+    "interaction_candidate_cap": 1,
+}
+
+REPLY_POLICIES = {
+    "business_first": "业务优先 + 少量互动",
+    "business_only": "只排业务咨询",
+    "manual": "只做分类，不改执行",
+}
+
+PRIORITY_TEXT = {
+    "high": "业务咨询",
+    "optional": "高质量互动",
+    "review": "风险·需复核",
+    "none": "噪声·不回",
+    "unknown": "未分类",
 }
 
 REPLY_STATUS_TEXT = {
@@ -51,6 +71,51 @@ REPLY_STATUS_TEXT = {
 }
 
 TIME_RE = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+# 不进候选池的分级；人工改标（category_override）后可解除
+BLOCKED_PRIORITIES = ("none", "review", "unknown")
+
+
+def intent_agent_url():
+    return os.getenv("INTENT_AGENT_URL", "http://127.0.0.1:18062").rstrip("/")
+
+
+_HEALTH_CACHE = {"ts": 0.0, "data": {}}
+
+
+def agent_health():
+    """读取独立意图 Agent 的健康与层级信息；不可用时不抛异常，10 秒内复用缓存。"""
+    now = time.monotonic()
+    if now - _HEALTH_CACHE["ts"] < 10 and _HEALTH_CACHE["data"]:
+        return _HEALTH_CACHE["data"]
+    try:
+        with urllib.request.urlopen(intent_agent_url() + "/health", timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        data = data if isinstance(data, dict) else {"available": False}
+    except Exception as exc:
+        data = {"available": False, "error": str(exc)[:200]}
+    _HEALTH_CACHE.update(ts=now, data=data)
+    return data
+
+
+def agent_classify_batch(texts):
+    """一次性把多条文本交给独立 Agent 做纯向量意图识别。
+
+    后端不可用或置信度不足时 Agent 返回 unknown；这里绝不退回关键词匹配。
+    """
+    if not texts:
+        return []
+    try:
+        body = json.dumps({"texts": list(texts[:50])}, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(intent_agent_url() + "/classify/batch",
+                                     data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(data, list) or len(data) != len(texts):
+            raise RuntimeError("意图 Agent 返回结果数量不符")
+        return data
+    except Exception as exc:
+        return [{"priority": "unknown", "error": str(exc)[:200]} for _ in texts]
 
 
 def default_paths():
@@ -211,7 +276,8 @@ class MessageCenter:
         if parse_hhmm(cfg["active_end"]) <= parse_hhmm(cfg["active_start"]):
             raise ValueError("active_end 必须晚于 active_start")
         for key in ("poll_interval_hours", "poll_jitter_min", "poll_jitter_max",
-                    "notification_limit", "max_replies_per_day", "min_reply_gap_hours"):
+                    "notification_limit", "max_replies_per_day", "min_reply_gap_hours",
+                    "interaction_candidate_cap"):
             try:
                 cfg[key] = int(cfg[key])
             except (TypeError, ValueError):
@@ -222,6 +288,10 @@ class MessageCenter:
                 raise ValueError(f"{key} 必须大于 0")
         if cfg["min_reply_gap_hours"] < 0 or cfg["poll_jitter_max"] < cfg["poll_jitter_min"]:
             raise ValueError("最小回复间隔或抖动范围非法")
+        if not 0 <= cfg["interaction_candidate_cap"] <= 20:
+            raise ValueError("互动候选配额须在 0–20 之间")
+        if cfg["reply_policy"] not in REPLY_POLICIES:
+            raise ValueError("reply_policy 须为 business_first / business_only / manual")
         with self.lock:
             self.config = cfg
             save_json(self.paths["config"], cfg)
@@ -274,6 +344,140 @@ class MessageCenter:
                         r["result_summary"] = st["result"].get("response_summary", "")
             self._save_replies()
             self._append_event({"event": "recover", "replies": len(self.replies)})
+        self.classify_inbox()
+
+    # ---------- 意图分级与候选池 ----------
+
+    def category_counts(self):
+        counts = {k: 0 for k in PRIORITY_TEXT}
+        for m in self.inbox:
+            key = m.get("reply_priority") or "unknown"
+            counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    def _ignored_ids(self):
+        return {ev.get("message_id") for ev in read_jsonl_all(self.paths["ledger"])
+                if ev.get("event") == "ignored"}
+
+    def _log_ignored_locked(self):
+        """把「不回」也作为显式决策写进账本，便于复盘且不会重复记录。"""
+        cfg = self.normalized_config()
+        known, added = self._ignored_ids(), 0
+        for m in self.inbox:
+            priority = m.get("reply_priority")
+            if priority not in ("none", "review") or m.get("id") in known:
+                continue
+            self._append_event({"event": "ignored", "message_id": m.get("id"),
+                                "comment_id": m.get("comment_id", ""),
+                                "reply_priority": priority,
+                                "reason": m.get("classify_reason", ""),
+                                "policy": cfg["reply_policy"]})
+            known.add(m.get("id"))
+            added += 1
+        return added
+
+    @staticmethod
+    def _apply_classification(item, result):
+        """把向量路由结果写回收件箱条目（只读标记，不产生任何平台请求）。"""
+        route = "/".join(result.get("route") or [])
+        detail = (result.get("intent_detail") or {}).get("label", "")
+        item["reply_priority"] = result.get("priority", "unknown")
+        item["classify_reason"] = (f"向量路由:{route}" if route
+                                   else f"未判定:{result.get('error', '置信度不足')}")
+        item["intent_confidence"] = result.get("confidence", 0)
+        item["intent_margin"] = result.get("margin", 0)
+        item["intent_detail"] = detail
+        item["intent_route"] = route
+        item["intent_backend"] = result.get("backend", "")
+        item["classified_at"] = datetime.now().isoformat(timespec="seconds")
+
+    def classify_inbox(self, force=False):
+        """批量调用独立意图 Agent 重算分级；人工改标过的条目永不覆盖。
+
+        Agent 不可用或某层置信度不足会返回 unknown，不猜测、不退回关键词。
+        """
+        with self.lock:
+            targets = [m for m in self.inbox
+                       if not m.get("category_override")
+                       and (force or not m.get("reply_priority")
+                            or m.get("reply_priority") == "unknown")]
+            changed = 0
+            for start in range(0, len(targets), 50):
+                batch = targets[start:start + 50]
+                texts = [m.get("comment_text") or m.get("title", "") for m in batch]
+                for item, result in zip(batch, agent_classify_batch(texts)):
+                    if isinstance(result, dict):
+                        self._apply_classification(item, result)
+                        changed += 1
+            if changed:
+                self._save_inbox()
+            logged = self._log_ignored_locked()
+            return {"classified": changed, "ignored_logged": logged,
+                    "counts": self.category_counts()}
+
+    def mark_category(self, message_id, priority):
+        """人工纠正漏判/误判：只有显式改标才能让噪声或风险条目进入回复流程。"""
+        if priority not in PRIORITY_TEXT or priority == "unknown":
+            raise ValueError("priority 须为 high / optional / review / none")
+        with self.lock:
+            for m in self.inbox:
+                if m.get("id") == message_id:
+                    m["reply_priority"] = priority
+                    m["classify_reason"] = "人工改标"
+                    m["category_override"] = True
+                    m["classified_at"] = datetime.now().isoformat(timespec="seconds")
+                    cid = m.get("comment_id") or m.get("id")
+                    for r in self.replies:
+                        if r.get("comment_id") == cid and r.get("status") == "pending":
+                            r["reply_priority"] = priority
+                            r["manual_override"] = True
+                            r.pop("policy_skip_logged", None)
+                    self._save_inbox()
+                    self._save_replies()
+                    self._append_event({"event": "category_override",
+                                        "message_id": message_id,
+                                        "comment_id": m.get("comment_id", ""),
+                                        "reply_priority": priority})
+                    return m
+        raise ValueError(f"收件箱条目不存在: {message_id}")
+
+    def reply_candidates(self, limit=20):
+        """按策略给出值得回复的候选：业务咨询优先，高质量互动受独立小配额。
+
+        只做只读筛选，不生成话术、不创建草稿、不授权、不触达上游。
+        """
+        cfg = self.normalized_config()
+        policy = cfg["reply_policy"]
+        with self.lock:
+            if policy == "manual":
+                return []
+            handled = {r.get("comment_id") for r in self.replies
+                       if r.get("status") != "cancelled"}
+            biz, optional = [], []
+            for m in self.inbox:
+                cid = m.get("comment_id") or m.get("id")
+                if not cid or cid in handled:
+                    continue
+                priority = m.get("reply_priority") or "unknown"
+                if priority == "high":
+                    biz.append(m)
+                elif priority == "optional" and policy == "business_first":
+                    optional.append(m)
+            cap = cfg["interaction_candidate_cap"]
+            picked = biz + list(reversed(optional))[:cap]
+            return [{"id": m.get("id"), "comment_id": m.get("comment_id") or m.get("id"),
+                     "comment_text": m.get("comment_text") or m.get("title", ""),
+                     "nickname": m.get("nickname", ""),
+                     "feed_title": m.get("feed_title", ""),
+                     "seen_at": m.get("seen_at", ""),
+                     "reply_priority": m["reply_priority"],
+                     "priority_text": PRIORITY_TEXT.get(m["reply_priority"], "未分类"),
+                     "candidate_reason": ("业务咨询·优先回复" if m["reply_priority"] == "high"
+                                          else f"高质量互动·每日候选配额 {cap}"),
+                     "intent_confidence": m.get("intent_confidence", 0),
+                     "intent_detail": m.get("intent_detail", ""),
+                     "classify_reason": m.get("classify_reason", "")}
+                    for m in picked[:max(1, min(limit, 100))]]
 
     # ---------- 轮询 ----------
 
@@ -312,6 +516,7 @@ class MessageCenter:
                     filtered = int(data2.get("filtered", 0) or 0)
                     items = data2.get("items") or []
                     known = {(x.get("id") or x.get("comment_id")) for x in self.inbox}
+                    fresh = []
                     for item in items:
                         if not isinstance(item, dict):
                             continue
@@ -319,7 +524,7 @@ class MessageCenter:
                         if not key or key in known:
                             continue
                         known.add(key)
-                        self.inbox.append({
+                        record = {
                             "id": str(key),
                             "comment_id": item.get("comment_id", ""),
                             "type": item.get("type", ""),
@@ -331,8 +536,17 @@ class MessageCenter:
                             "feed_title": item.get("feed_title", ""),
                             "time": item.get("time", 0),
                             "seen_at": datetime.now().isoformat(timespec="seconds"),
-                        })
+                        }
+                        self.inbox.append(record)
+                        fresh.append(record)
                         new_items += 1
+                    if fresh:
+                        texts = [m.get("comment_text") or m.get("title", "")
+                                 for m in fresh]
+                        for record, result in zip(fresh, agent_classify_batch(texts)):
+                            if isinstance(result, dict):
+                                self._apply_classification(record, result)
+                        self._log_ignored_locked()
                     self._save_inbox()
                 else:
                     self._append_event({"event": "poll", "ok": True, "unread": unread,
@@ -361,11 +575,17 @@ class MessageCenter:
             if any(r.get("comment_id") == comment_id and r["status"] in ("pending", "uncertain")
                    for r in self.replies):
                 raise ValueError("该评论已有待处理回复")
+            inbox_item = next((m for m in self.inbox
+                               if (m.get("comment_id") or m.get("id")) == comment_id
+                               or m.get("id") == message_id), None)
+            priority = (inbox_item or {}).get("reply_priority", "unclassified")
             reply = {
                 "id": uuid.uuid4().hex[:12],
                 "comment_id": comment_id,
                 "message_id": message_id,
                 "content": content,
+                "reply_priority": priority,
+                "manual_override": bool((inbox_item or {}).get("category_override")),
                 "created_at": datetime.now().isoformat(timespec="seconds"),
                 "authorized": False,
                 "status": "pending",
@@ -476,6 +696,16 @@ class MessageCenter:
                 continue
             if now < datetime.fromisoformat(r["planned_at"]):
                 continue
+            # 分类护栏：噪声 / 风险 / 未判定不自动发出，需先在收件箱人工改标
+            if (r.get("reply_priority") in BLOCKED_PRIORITIES
+                    and not r.get("manual_override")):
+                if not r.get("policy_skip_logged"):
+                    r["policy_skip_logged"] = True
+                    self._append_event({"event": "skipped_by_policy",
+                                        "reply_id": r["id"],
+                                        "reply_priority": r["reply_priority"]})
+                    self._save_replies()
+                continue
             eid = uuid.uuid4().hex[:12]
             self._append_event({"event": "intent", "reply_id": r["id"],
                                 "execution_id": eid, "mode": "real",
@@ -548,9 +778,18 @@ class MessageCenter:
                 if st and st["status"] in ("done", "uncertain", "cancelled"):
                     item["status"] = st["status"]
                 item["status_text"] = REPLY_STATUS_TEXT.get(item["status"], item["status"])
+                item["priority_text"] = PRIORITY_TEXT.get(item.get("reply_priority"),
+                                                          "人工起草·未分类")
                 replies.append(item)
+            cfg = self.normalized_config()
             return {
-                "config": self.normalized_config(),
+                "config": cfg,
+                "policy": cfg["reply_policy"],
+                "policy_text": REPLY_POLICIES.get(cfg["reply_policy"], ""),
+                "priority_text": PRIORITY_TEXT,
+                "category_counts": self.category_counts(),
+                "candidates": self.reply_candidates(),
+                "intent_agent": agent_health(),
                 "state": self.state,
                 "inbox": list(reversed(self.inbox[-100:])),
                 "replies": list(reversed(replies)),
