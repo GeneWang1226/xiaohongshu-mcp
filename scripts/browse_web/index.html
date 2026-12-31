@@ -190,6 +190,12 @@
     </div>
 
     <div class="card">
+      <h2>方向内容计划（草稿）</h2>
+      <div id="plansPanel"></div>
+      <div class="hint">方向计划产出的文案为草稿态，不排期、不发布；补齐图片并分批审核授权后才会进入排期。</div>
+    </div>
+
+    <div class="card">
       <h2>任务计划</h2>
       <div id="tasksPanel"></div>
     </div>
@@ -289,14 +295,44 @@ function renderPub(s) {
   } else {
     notice.textContent = "注意：真实发帖已开启！仅已勾选授权的任务会在排期时间提交。请确认内容与频率。";
   }
+  const plans = s.plans || [];
+  if (!plans.length) {
+    document.getElementById("plansPanel").innerHTML = '<p class="muted">暂无方向内容计划</p>';
+  } else {
+    let html = "";
+    for (const p of plans) {
+      const sum = p.summary || {};
+      html += `<div style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--border)">
+        <div class="row" style="gap:8px">
+          <span class="task-title">${esc(p.direction)}</span>
+          <span class="badge">共 ${p.item_count} 篇</span>
+          <span class="badge info">草稿 ${sum.draft || 0}</span>
+          <span class="badge ok">待执行 ${sum.pending || 0}</span>
+          <span class="badge ok">已完成 ${sum.done || 0}</span>
+          <span class="muted mono">隔 ${p.cadence_days} 天 · ${esc(p.created_at.replace("T"," "))}</span>
+        </div>
+        ${p.notes ? `<div class="task-body">${esc(p.notes)}</div>` : ""}
+      </div>`;
+    }
+    document.getElementById("plansPanel").innerHTML = html;
+  }
   const tasks = s.tasks || [];
   if (!tasks.length) {
     document.getElementById("tasksPanel").innerHTML = '<p class="muted">暂无发帖任务</p>';
   } else {
     let rows = "";
     for (const t of tasks) {
-      const cls = t.status === "done" ? "ok" : (t.status === "uncertain" || t.status === "window_full" || t.status === "failed" ? "err" : "");
+      const cls = t.status === "done" ? "ok" :
+                  (t.status === "uncertain" || t.status === "window_full" || t.status === "failed" ? "err" :
+                   (t.status === "draft" ? "" : "info"));
       let ops = "";
+      if (t.status === "draft") {
+        ops = `<div class="row" style="gap:6px">
+                 <input type="text" data-img="${t.id}" placeholder="images/xxx.jpg" style="width:150px;padding:4px 7px;font-size:12px">
+                 <button class="btn sm primary" data-act="attach" data-id="${t.id}">补图转正</button>
+                 <button class="btn sm danger" data-act="cancel" data-id="${t.id}">放弃</button>
+               </div>`;
+      }
       if (t.status === "pending" || t.status === "window_full") {
         ops = `<label class="switch" style="font-size:12px"><input type="checkbox" data-act="auth" data-id="${t.id}" ${t.authorized ? "checked" : ""}> 已授权</label>
                <button class="btn sm" data-act="dry" data-id="${t.id}">演练</button>`;
@@ -310,12 +346,14 @@ function renderPub(s) {
       }
       const warn = t.warning ? `<br><span style="color:var(--danger)">${esc(t.warning)}</span>` : "";
       const res = t.result_summary ? `<br><span class="muted mono">${esc(t.result_summary.slice(0,160))}</span>` : "";
+      const when = t.status === "draft"
+        ? `建议 ${esc(t.suggested_date || "—")}` : (t.planned_at ? esc(t.planned_at.replace("T"," ")) : "—");
       rows += `<tr>
-        <td><div class="task-title">${esc(t.title)}</div>
+        <td><div class="task-title">${t.seq ? "#" + t.seq + " " : ""}${esc(t.title)}</div>
             <div class="task-body">${esc(t.content).slice(0,180)}${t.content.length > 180 ? "…" : ""}</div>
-            <div class="muted mono" style="margin-top:4px">${esc((t.images||[]).join(", "))}</div></td>
+            <div class="muted mono" style="margin-top:4px">${esc((t.images||[]).join(", "))}${t.tags && t.tags.length ? " · #" + esc(t.tags.join(" #")) : ""}</div></td>
         <td style="width:120px"><span class="badge ${cls}">${esc(t.status_text || t.status)}</span>${t.failed ? `<div class="muted" style="margin-top:4px">失败 ${t.failed} 次</div>` : ""}</td>
-        <td style="width:160px" class="mono">${t.planned_at ? esc(t.planned_at.replace("T"," ")) : "—"}<div class="muted" style="margin-top:4px">窗口 ${t.window_days} 天${t.deadline ? " · 截止 " + esc(t.deadline) : ""}</div></td>
+        <td style="width:160px" class="mono">${when}<div class="muted" style="margin-top:4px">窗口 ${t.window_days} 天${t.deadline ? " · 截止 " + esc(t.deadline) : ""}</div></td>
         <td style="width:250px"><div class="row" style="gap:6px">${ops || '<span class="muted">—</span>'}</div>${warn}${res}</td>
       </tr>`;
     }
@@ -411,6 +449,12 @@ document.addEventListener("click", async e => {
   const id = el.dataset.id, act = el.dataset.act;
   try {
     if (act === "dry") await postJSON("/api/tasks/" + id + "/dry-run");
+    else if (act === "attach") {
+      const val = document.querySelector(`input[data-img="${id}"]`).value.trim();
+      const images = val.split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
+      await postJSON("/api/tasks/" + id + "/images", {images});
+      showMsg("taskMsg", "已补图转正，默认未授权，请审核后再授权", true);
+    }
     else if (act === "cancel") await postJSON("/api/tasks/" + id + "/cancel");
     else if (act === "resolve-done") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"done"});
     else if (act === "resolve-retry") await postJSON("/api/tasks/" + id + "/resolve", {resolution:"retry"});

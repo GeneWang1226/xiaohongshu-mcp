@@ -109,6 +109,39 @@ def reschedule():
     return planner.reschedule()
 
 
+@app.post("/api/plans")
+def create_plan(data: dict[str, Any]):
+    try:
+        result = planner.create_plan(data)
+        return {"plan": result["plan"], "tasks": result["tasks"],
+                "snapshot": planner.snapshot()}
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/tasks/{task_id}/images")
+def attach_images(task_id: str, data: dict[str, Any]):
+    try:
+        return {"task": planner.attach_images(task_id, data.get("images") or []),
+                "snapshot": planner.snapshot()}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/tasks/authorize-batch")
+def authorize_batch(data: dict[str, Any]):
+    try:
+        items = planner.authorize_batch(data.get("task_ids") or [],
+                                        data.get("authorized", True))
+        return {"count": len(items), "snapshot": planner.snapshot()}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/api/tasks/{task_id}/authorize")
 def authorize_task(task_id: str, req: AuthorizeRequest):
     try:

@@ -5,6 +5,8 @@
 - 任何真实 HTTP 请求先写 intent 到账本再发出，收到响应后写 result；崩溃留下无 result 的
   intent 时标为 uncertain（需人工确认），绝不自动重发，避免重复发帖。
 - planned_at 只是派生计划，服务重启后按剩余窗口与真实账本重新计算。
+- 方向计划（content plan）产出的条目先处于 draft 草稿态（允许无图片），不排期也不执行；
+  补齐图片后才转正为可排期任务，仍默认未授权，需按批审核授权。
 """
 
 import fcntl
@@ -36,6 +38,7 @@ DEFAULT_PUBLISH_CONFIG = {
 }
 
 STATUS_TEXT = {
+    "draft": "草稿·待补图",
     "pending": "待执行",
     "window_full": "窗口容量不足",
     "uncertain": "结果未知·需确认",
@@ -52,9 +55,25 @@ def default_publish_paths():
     return {
         "config": DATA_DIR / "publish_config.json",
         "tasks": DATA_DIR / "publish_tasks.json",
+        "plans": DATA_DIR / "content_plans.json",
         "ledger": DATA_DIR / "publish_ledger.jsonl",
         "lock": DATA_DIR / "publish.lock",
     }
+
+
+def clean_images(images):
+    """校验并规范化图片路径：必须位于 images 目录（映射到容器内 /app/images）。"""
+    if not isinstance(images, list) or not images:
+        raise ValueError("至少需要一张图片（容器内路径 /app/images/...）")
+    cleaned = []
+    for p in images:
+        p = str(p).strip()
+        if not (p.startswith("/app/images/") or p.startswith("images/")):
+            raise ValueError(f"图片须位于 images 目录（映射到 /app/images）：{p}")
+        if ".." in p:
+            raise ValueError("图片路径不能包含 ..")
+        cleaned.append(p if p.startswith("/") else "/app/" + p)
+    return cleaned
 
 
 def read_jsonl_all(path):
@@ -88,11 +107,14 @@ class PublishPlanner:
     def __init__(self, paths=None, browse_scheduler=None):
         self.paths = paths or default_publish_paths()
         self.browse_scheduler = browse_scheduler
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.config = {**DEFAULT_PUBLISH_CONFIG, **load_json(self.paths["config"], {})}
         self.tasks = load_json(self.paths["tasks"], [])
         if not isinstance(self.tasks, list):
             self.tasks = []
+        self.plans = load_json(self.paths.get("plans", DATA_DIR / "content_plans.json"), [])
+        if not isinstance(self.plans, list):
+            self.plans = []
         self.stop_flag = threading.Event()
         self.thread = None
         self.recover()
@@ -119,6 +141,9 @@ class PublishPlanner:
 
     def _save_tasks(self):
         save_json(self.paths["tasks"], self.tasks)
+
+    def _save_plans(self):
+        save_json(self.paths.get("plans", DATA_DIR / "content_plans.json"), self.plans)
 
     # ---------- 配置 ----------
 
@@ -176,7 +201,11 @@ class PublishPlanner:
             elif kind == "resolution":
                 resolutions[tid] = ev
         state = {}
-        for tid in {t.get("id") for t in self.tasks}:
+        for task in self.tasks:
+            tid = task.get("id")
+            if task.get("stage") == "draft":
+                state[tid] = {"status": "draft", "failed": 0}
+                continue
             real_intents = [i for i in intents.values() if i.get("task_id") == tid]
             exec_results = {r.get("execution_id"): r for r in results.values()
                             if r.get("task_id") == tid}
@@ -232,7 +261,8 @@ class PublishPlanner:
     def reschedule_locked(self):
         """在允许时段内、遵守每日上限与最小间隔，为待办任务重新分配时间。"""
         cfg = self.normalized_config()
-        pend = [t for t in self.tasks if t.get("status") in ("pending", "window_full")]
+        pend = [t for t in self.tasks if t.get("status") in ("pending", "window_full")
+                and t.get("stage", "ready") == "ready"]
         # 按截止时间升序，紧的先排
         pend.sort(key=lambda t: (self._task_deadline(t), t.get("created_at", "")))
 
@@ -268,9 +298,20 @@ class PublishPlanner:
                         slots.append(chosen)
             day += timedelta(days=1)
 
+        slots.sort()
         for t in pend:
-            if slots and self._task_deadline(t) >= slots[0]:
-                due = slots.pop(0)
+            not_before = None
+            if t.get("not_before"):
+                try:
+                    not_before = datetime.fromisoformat(t["not_before"])
+                except ValueError:
+                    pass
+            eligible = [s for s in slots
+                        if (not_before is None or s >= not_before)
+                        and self._task_deadline(t) >= s]
+            if eligible:
+                due = eligible[0]
+                slots.remove(due)
                 t["planned_at"] = due.isoformat(timespec="seconds")
                 t["status"] = "pending"
                 t.pop("warning", None)
@@ -292,17 +333,14 @@ class PublishPlanner:
         content = str(data.get("content") or "").strip()
         if not title or not content:
             raise ValueError("标题和正文不能为空")
+        stage = data.get("stage", "ready")
+        if stage not in ("draft", "ready"):
+            raise ValueError("stage 须为 draft 或 ready")
         images = data.get("images") or []
-        if not isinstance(images, list) or not images:
-            raise ValueError("至少需要一张图片（容器内路径 /app/images/...）")
-        cleaned_images = []
-        for p in images:
-            p = str(p).strip()
-            if not (p.startswith("/app/images/") or p.startswith("images/")):
-                raise ValueError(f"图片须位于 images 目录（映射到 /app/images）：{p}")
-            if ".." in p:
-                raise ValueError("图片路径不能包含 ..")
-            cleaned_images.append(p if p.startswith("/") else "/app/" + p)
+        if stage == "draft" and not images:
+            cleaned_images = []
+        else:
+            cleaned_images = clean_images(images)
         tags = data.get("tags") or []
         if not isinstance(tags, list):
             raise ValueError("tags 必须是列表")
@@ -325,17 +363,112 @@ class PublishPlanner:
             "window_days": window_days,
             "deadline": deadline,
             "created_at": datetime.now().isoformat(timespec="seconds"),
+            "stage": stage,
+            "plan_id": data.get("plan_id", ""),
+            "seq": data.get("seq", 0),
+            "suggested_date": data.get("suggested_date", ""),
+            "not_before": data.get("not_before", ""),
             "authorized": False,
-            "status": "pending",
+            "status": "draft" if stage == "draft" else "pending",
             "planned_at": "",
             "failed": 0,
         }
         with self.lock:
             self.tasks.append(task)
             self._append_event({"event": "created", "task_id": task["id"],
-                                "payload_hash": payload_hash(task)})
+                                "stage": stage, "payload_hash": payload_hash(task)})
             self.reschedule_locked()
         return task
+
+    def create_plan(self, data):
+        """按方向与周期批量生成文案草稿；草稿不排期、不授权、不发布，等待补图与分批审核。"""
+        direction = str(data.get("direction") or "").strip()
+        if not direction:
+            raise ValueError("内容方向不能为空")
+        items = data.get("items")
+        if not isinstance(items, list) or not items:
+            raise ValueError("items 不能为空")
+        try:
+            cadence_days = int(data.get("cadence_days", 2))
+        except (TypeError, ValueError):
+            raise ValueError("cadence_days 必须是整数")
+        if cadence_days < 1 or cadence_days > 14:
+            raise ValueError("cadence_days 须在 1–14 天之间")
+        start_date = data.get("start_date") or ""
+        if start_date and (not isinstance(start_date, str) or not DATE_RE.fullmatch(start_date)):
+            raise ValueError("start_date 格式须为 YYYY-MM-DD")
+        end_date = data.get("end_date") or ""
+        if end_date and (not isinstance(end_date, str) or not DATE_RE.fullmatch(end_date)):
+            raise ValueError("end_date 格式须为 YYYY-MM-DD")
+        base_date = (datetime.strptime(start_date, "%Y-%m-%d").date() if start_date
+                     else datetime.now().date() + timedelta(days=1))
+        plan = {
+            "id": uuid.uuid4().hex[:12],
+            "direction": direction,
+            "notes": str(data.get("notes") or "").strip(),
+            "cadence_days": cadence_days,
+            "start_date": start_date,
+            "end_date": end_date,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        created = []
+        with self.lock:
+            for idx, item in enumerate(items, 1):
+                if not isinstance(item, dict):
+                    raise ValueError("items 每项必须是对象")
+                suggested = (base_date + timedelta(days=(idx - 1) * cadence_days)).isoformat()
+                due = (datetime.strptime(suggested, "%Y-%m-%d").date()
+                       + timedelta(days=cadence_days)).isoformat()
+                task = self.add_task({
+                    "title": item.get("title", ""),
+                    "content": item.get("content", ""),
+                    "images": [],
+                    "tags": item.get("tags") or [],
+                    "window_days": int(item.get("window_days", 7)),
+                    "deadline": item.get("deadline") or due,
+                    "stage": "draft",
+                    "plan_id": plan["id"],
+                    "seq": idx,
+                    "suggested_date": item.get("suggested_date") or suggested,
+                    "not_before": item.get("suggested_date") or suggested,
+                })
+                created.append(task)
+            plan["item_count"] = len(created)
+            self.plans.append(plan)
+            self._save_plans()
+            self._append_event({"event": "plan_created", "plan_id": plan["id"],
+                                "direction": direction, "count": len(created)})
+        return {"plan": plan, "tasks": created}
+
+    def attach_images(self, task_id, images):
+        """为草稿补齐图片并转正为可排期任务；仍默认未授权，不自动发布。"""
+        cleaned = clean_images(images)
+        with self.lock:
+            task = self._find(task_id)
+            if task.get("stage") != "draft":
+                raise ValueError("只有草稿任务可以补图转正")
+            task["images"] = cleaned
+            task["stage"] = "ready"
+            task["status"] = "pending"
+            self._append_event({"event": "ready", "task_id": task_id,
+                                "payload_hash": payload_hash(task)})
+            self.reschedule_locked()
+            return task
+
+    def authorize_batch(self, task_ids, authorized=True):
+        """按批审核授权：逐条记录账本事件，不改变排期，也不绕过 enabled/dry_run 护栏。"""
+        if not isinstance(task_ids, list) or not task_ids:
+            raise ValueError("task_ids 不能为空")
+        with self.lock:
+            out = []
+            for tid in task_ids:
+                task = self._find(tid)
+                task["authorized"] = bool(authorized)
+                self._append_event({"event": "authorized", "task_id": tid,
+                                    "authorized": bool(authorized)})
+                out.append(task)
+            self._save_tasks()
+            return out
 
     def authorize_task(self, task_id, authorized=True):
         with self.lock:
@@ -420,7 +553,8 @@ class PublishPlanner:
             return
         now = datetime.now()
         for t in self.tasks:
-            if t.get("status") != "pending" or not t.get("authorized") or not t.get("planned_at"):
+            if (t.get("status") != "pending" or t.get("stage", "ready") != "ready"
+                    or not t.get("authorized") or not t.get("planned_at")):
                 continue
             if now < datetime.fromisoformat(t["planned_at"]):
                 continue
@@ -492,14 +626,30 @@ class PublishPlanner:
                 item = dict(t)
                 item["status_text"] = STATUS_TEXT.get(t.get("status"), t.get("status"))
                 item["payload_hash"] = payload_hash(t)
-                # 账本权威状态与缓存不一致时以账本为准展示
+                # 账本权威状态与缓存不一致时以账本为准展示（草稿不参与账本判定）
                 st = ledger_state.get(t.get("id"))
                 if st and st["status"] in ("done", "uncertain", "cancelled"):
                     item["status"] = st["status"]
                     item["status_text"] = STATUS_TEXT[st["status"]]
                 tasks.append(item)
+            plans = []
+            for p in self.plans:
+                own = [t for t in tasks if t.get("plan_id") == p["id"]]
+                summary = {"draft": 0, "pending": 0, "done": 0, "other": 0}
+                for t in own:
+                    s = t.get("status")
+                    if s == "draft":
+                        summary["draft"] += 1
+                    elif s == "pending":
+                        summary["pending"] += 1
+                    elif s == "done":
+                        summary["done"] += 1
+                    else:
+                        summary["other"] += 1
+                plans.append({**p, "summary": summary})
             return {
                 "config": cfg,
+                "plans": list(reversed(plans)),
                 "tasks": tasks,
                 "ledger": list(reversed(read_jsonl_all(self.paths["ledger"])[-100:])),
                 "server_time": datetime.now().isoformat(timespec="seconds"),

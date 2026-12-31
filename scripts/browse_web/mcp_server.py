@@ -3,6 +3,7 @@
 与 Web 共用同一个 PublishPlanner / Scheduler 实例及真实请求账本。
 安全约定：发帖调度默认关闭且默认演练；新增任务默认未授权，必须逐条授权并显式
 关闭演练模式才会真实提交。崩溃后只以真实请求账本为准，不自动重发未知结果任务。
+方向计划生成的条目先处于草稿态（允许无图、不排期、不执行），补图转正后仍需分批审核授权。
 """
 
 import json
@@ -119,6 +120,48 @@ def create_mcp_server(planner, scheduler):
     def reschedule_tasks() -> str:
         """依据真实请求账本重新编排未完成任务的时间；已成功或结果未知的任务不重排重发。"""
         return _dump(planner.reschedule())
+
+    @mcp.tool()
+    def create_content_plan(direction: str, items: list[dict],
+                            cadence_days: int = 2, start_date: str = "",
+                            end_date: str = "", notes: str = "") -> str:
+        """按内容方向批量规划一段时间的文案草稿（如半个月到两个月）。
+
+        items 每项含 title、content，可选 tags、deadline；cadence_days 为建议间隔天数。
+        草稿允许无图片、不排期、不授权、不发布；补齐图片后才转正进入排期，仍需分批审核授权。
+        """
+        try:
+            result = planner.create_plan({
+                "direction": direction, "items": items, "cadence_days": cadence_days,
+                "start_date": start_date, "end_date": end_date, "notes": notes,
+            })
+            return _dump({"plan": result["plan"], "count": len(result["tasks"]),
+                          "task_ids": [t["id"] for t in result["tasks"]]})
+        except (ValueError, TypeError) as e:
+            return _dump({"error": str(e)})
+
+    @mcp.tool()
+    def list_content_plans() -> str:
+        """查看所有方向内容计划及各计划的草稿/待执行/已完成统计。"""
+        return _dump(planner.snapshot()["plans"])
+
+    @mcp.tool()
+    def attach_images(task_id: str, images: list[str]) -> str:
+        """为草稿补齐图片并转正为可排期任务；仍默认未授权，需分批审核授权后才可能发布。"""
+        try:
+            return _dump({"task": planner.attach_images(task_id, images)})
+        except (KeyError, ValueError, TypeError) as e:
+            return _dump({"error": str(e)})
+
+    @mcp.tool()
+    def authorize_batch(task_ids: list[str], authorized: bool = True) -> str:
+        """按批审核授权多个任务：逐条记入账本，不绕过 enabled/dry_run 护栏。"""
+        try:
+            items = planner.authorize_batch(task_ids, authorized)
+            return _dump({"count": len(items),
+                          "tasks": [{"id": t["id"], "authorized": t["authorized"]} for t in items]})
+        except (KeyError, ValueError, TypeError) as e:
+            return _dump({"error": str(e)})
 
     @mcp.tool()
     def get_publish_ledger(limit: int = 50) -> str:

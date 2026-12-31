@@ -1,4 +1,4 @@
-"""发帖调度器回归测试：覆盖排期、授权、演练与基于真实账本的崩溃恢复。"""
+"""发帖调度器回归测试：覆盖排期、授权、演练、方向计划草稿与基于真实账本的崩溃恢复。"""
 
 import json
 import tempfile
@@ -14,6 +14,7 @@ def make_paths(root):
     return {
         "config": d / "publish_config.json",
         "tasks": d / "publish_tasks.json",
+        "plans": d / "content_plans.json",
         "ledger": d / "publish_ledger.jsonl",
         "lock": d / "publish.lock",
     }
@@ -111,6 +112,58 @@ class PublishPlannerTest(unittest.TestCase):
         recovered = PublishPlanner(paths=self.paths)
         self.assertEqual(recovered.resolve_uncertain(task["id"], "retry")["status"], "pending")
         self.assertTrue(recovered.snapshot()["tasks"][0]["planned_at"])
+
+    def test_content_plan_drafts_not_scheduled_or_published(self):
+        """方向计划产出草稿：无图、不排期、不授权，崩溃恢复也不进入执行。"""
+        result = self.planner.create_plan({
+            "direction": "女性向内容", "cadence_days": 2, "start_date": "2027-01-02",
+            "items": [{"title": f"第{i}篇", "content": "正文", "tags": ["生活"]}
+                      for i in range(1, 4)],
+        })
+        self.assertEqual(len(result["tasks"]), 3)
+        self.assertEqual(len(self.planner.plans), 1)
+        for t in result["tasks"]:
+            self.assertEqual(t["status"], "draft")
+            self.assertEqual(t["stage"], "draft")
+            self.assertEqual(t["images"], [])
+            self.assertEqual(t["planned_at"], "")
+            self.assertFalse(t["authorized"])
+            self.assertTrue(t["not_before"])
+        # 即使打开发帖开关，草稿也不会被提交
+        self.planner.update_config({"enabled": True, "dry_run": False})
+        self.planner._execute_due_locked()
+        events = [json.loads(x) for x in self.paths["ledger"].read_text().splitlines()]
+        self.assertFalse(any(e.get("event") == "intent" and e.get("mode") == "real"
+                             for e in events))
+        # 重启后草稿仍为草稿
+        recovered = PublishPlanner(paths=self.paths)
+        self.assertTrue(all(t["status"] == "draft" for t in recovered.tasks))
+        snap = recovered.snapshot()
+        self.assertEqual(snap["plans"][0]["summary"]["draft"], 3)
+
+    def test_attach_images_and_authorize_batch(self):
+        """补图转正后进入排期，但默认未授权；分批授权逐条记入账本。"""
+        result = self.planner.create_plan({
+            "direction": "女性向内容", "cadence_days": 2, "start_date": "2027-01-02",
+            "items": [{"title": "第一篇", "content": "正文"}, {"title": "第二篇", "content": "正文"}],
+        })
+        ids = [t["id"] for t in result["tasks"]]
+        ready = self.planner.attach_images(ids[0], ["images/a.jpg"])
+        self.assertEqual(ready["stage"], "ready")
+        self.assertEqual(ready["status"], "pending")
+        self.assertEqual(ready["images"], ["/app/images/a.jpg"])
+        self.assertTrue(ready["planned_at"])
+        self.assertFalse(ready["authorized"])
+        # 草稿仍不可补图以外的方式转正
+        with self.assertRaises(ValueError):
+            self.planner.attach_images(ids[0], ["images/b.jpg"])
+        batch = self.planner.authorize_batch([ids[0]])
+        self.assertTrue(batch[0]["authorized"])
+        events = [json.loads(x) for x in self.paths["ledger"].read_text().splitlines()]
+        self.assertTrue(any(e.get("event") == "ready" and e.get("task_id") == ids[0]
+                            for e in events))
+        self.assertTrue(any(e.get("event") == "authorized" and e.get("task_id") == ids[0]
+                            for e in events))
 
     def test_config_validation(self):
         with self.assertRaises(ValueError):
