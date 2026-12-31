@@ -61,3 +61,7 @@ __pycache__/
 
 # 项目数据与工作记录
 .workbuddy/
+
+# 意图 Agent 本地模型缓存与运行时密钥配置
+.model_cache/
+**/intent_agent.json

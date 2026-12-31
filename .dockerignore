@@ -16,5 +16,7 @@ docker
 cookies.json
 .workbuddy
 .venv
+**/.venv
+.model_cache
 __pycache__
 *.pyc
